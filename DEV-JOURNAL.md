@@ -1,0 +1,215 @@
+# DEV-JOURNAL — Broken Music
+
+## v0.4.0 — 2026-12-14
+Статус: VK Музыка, плейлисты, очередь, дискография, похожие, кнопки; собрано, опубликовано на GitHub.
+
+### Что изменилось
+- **VK Музыка** (`vk.rs`, провайдер «VK»): `audio.get` (моя музыка, страницы по 100),
+  `audio.search` (40), `audio.getPopular`, `audio.getPlaylists`, `audio.getPlaylistById`,
+  `audio.get` по плейлисту (пагинация), `audio.getById` → свежий `url` (mp3 или
+  `index.m3u8` → hls.js), `audio.add`/`audio.delete` — «♥» = моя музыка (сравнение по
+  artist|title), `execute.addAudioToPlaylist` — в плейлист VK. Вход: окно
+  `oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&response_type=token`
+  → опрос `win.url()` → `parse_redirect` → `users.get`; плюс ручной токен
+  (normalize_token понимает URL c access_token). UA Kate Mobile обязателен.
+  API v5.131 via api.vk.com/method.
+- **Плейлисты**: кнопка «≡+» (row-btn.pl) → модалка `#pl-modal` со списком плейлистов
+  провайдера. Яндекс: `POST /users/{uid}/playlists/{kind}/change` (form kind, revision,
+  diff insert at 0; 412 → повтор), создание `POST /users/{uid}/playlists/create`
+  (title, visibility=public) и сразу добавление; SoundCloud: PUT /playlists/{id}
+  (playlist.tracks = все id + новый); VK: execute.addAudioToPlaylist.
+- **Очередь**: панель `#queue-panel` (кнопка в плеере); drag&drop (HTML5 DnD,
+  индикаторы drop-before/after), удаление, очистка, перемешать; S.qi корректируется.
+- **Артист**: direct-albums (все страницы, до 20×50) → полная дискография с
+  albums_total; tracks_total из pager + `api_artist_tracks(artist_id, page)` и
+  «Показать ещё»/автодогрузка; `artists/{id}/similar` → блок «Похожие исполнители» (24).
+- **Кнопки**: shuffle, repeat (0→1→2; все/один), ♥ текущего трека, очередь, «Назад»
+  (стек viewSpec + goBack), «Перемешать» в списках (shuffle-play), шаффл/очистка очереди.
+  advance(auto)/prevTrack — единая логика next/ended с учётом shuffle/repeat/wave.
+- **Исправлено**: `playlist()` Яндекса → `/users/{uid}/playlists/{kind}` (старый путь
+  давал 404 — плейлисты не открывались); `likes_ids` → `result.library.tracks`.
+- UI: 3-й провайдер, синяя тема VK (body.theme-vk + --grad переопределён), bg-vk,
+  hero.vk, vk-mark, пров-badge.vk; mini.html понимает vk.
+- config: +vk_token, vk_uid, vk_name (serde default); версии 0.4.0.
+
+### Проверено live (токен из %APPDATA%\BrokenMusic\config.json)
+- `cargo test` — 9 unit passed; release build OK.
+- `live_artist_extras`: ARTIK & ASTI albums=42/42, tracks=50/109, similar=24; page1=50.
+- `live_playlist_create_add_delete`: create kind → change (rev 1→2, tracks 0→1) → dup
+  отклонён → delete ok. (тестовые плейлисты удалены, в аккаунте не остались.)
+- OAuth VK: GET authorize → 302 на id.vk.com (client 2685278, scope audio offline) —
+  страница жива. Anon-токен 6287487 проверен: audio.search/getPopular с анонимом
+  запрещены (error 28) — поэтому только пользовательский токен.
+- Скриншоты окна: SC-главная, Яндекс-главная, VK-оверлей входа — все элементы на месте,
+  дефектов нет.
+
+### Не проверено вживую (нужен аккаунт VK/действия пользователя)
+- Вход VK через окно и воспроизведение VK-треков (нет VK-токена в config на момент сборки).
+- Добавление в плейлисты SoundCloud (PUT /playlists/{id} — по докам/примерам API v2).
+- Drag&drop очереди и модалка плейлиста — код проверен только синтаксисом (node --check).
+
+### Дальше
+- Живой тест VK пользователем; при ошибке 28 — подсказка про токен другого приложения.
+- По желанию: жанры/рекомендации VK, тексты, эквалайзер.
+
+## v0.3.0 — 2026-12-12
+Статус: мини-плеер, тексты, ссылки SC; собрано.
+
+### Что изменилось
+- Мини-плеер: отдельное окно Tauri (`mini.html`), frameless + transparent +
+  always_on_top + skip_taskbar; drag через `data-tauri-drag-region`; состояние
+  через `api_mini_update` (главное окно пушит раз в секунду) и `api_mini_get`;
+  кнопки шлют `api_mini_action` → событие `mini-action` в main (toggle/next/prev),
+  expand поднимает главное окно, close закрывает мини. Закрытие main закрывает мини.
+- Тексты: `GET /tracks/{numeric}/lyrics?timeStamp&sign`, sign = base64(HMAC-SHA256(
+  key p93jhgh689SBReK6ghtw62, `{track_id}{ts}`)); downloadUrl → LRC → очистка
+  таймкодов. Для аккаунта без Плюса API отдаёт заглушку — UI показывает
+  «нужен Плюс». Модалка по кнопке «Aa».
+- SoundCloud: `/resolve` по вставленной ссылке (трек/плейлист); Go+ — токен
+  передаётся в запрос трека и media; клик «Моя волна» сразу запускает треки.
+- capabilities: добавлено окно `mini` и `core:window:allow-start-dragging`.
+
+### Проверено live
+- Lyrics HMAC: API 200, для аккаунта sub_only=true (ожидаемо без Плюса).
+- SC resolve/search/stream — ранее; компиляция и node --check зелёные.
+
+## v0.2.4 — 2026-12-12
+Статус: бесконечные списки и поиск SC; собрано.
+
+### Что изменилось
+- Волна (и волна исполнителя) догружается в список при прокрутке и по кнопке
+  «Показать ещё»: `wave_more` теперь набирает до ~25 новых треков за вызов
+  (5 партий сессии, queue без повторов). Плейлист не режется 30-ю.
+- Автодогрузка списка по скроллу (`.content`): общий механизм `autoLoadFn`.
+- SoundCloud поиск: пагинация треков (offset по 30) + секция «Плейлисты»
+  (12 карточек), автодогрузка треков при прокрутке.
+- API: `api_sc_search` принимает offset, добавлен `api_sc_search_playlists`.
+
+### Проверено live
+- wave_more = 25 за вызов; SC search: page1=30, page2=30, playlists=12.
+
+## v0.2.3 — 2026-12-12
+Статус: страницы артиста/альбома; собрано.
+
+### Что изменилось
+- Кликабельные исполнитель и альбом в строках треков.
+- Страница исполнителя: `GET /artists/{id}/brief-info` (имя, аватар, альбомы) +
+  `GET /artists/{id}/tracks?page=0&page-size=50` (треки). Кнопки «Слушать» и
+  «Волна исполнителя».
+- Волна исполнителя: радио-сессия с сидом `artist:{id}` — 30 треков, автопродление
+  тем же механизмом, что и «Моя волна».
+- Страница альбома: `GET /albums/{id}/with-tracks` → volumes → треки.
+- В TrackView добавлены `artist_id` и `album_id`.
+
+### Проверено live
+- artist: 50 треков, 9 альбомов, аватар; album: треки из volumes;
+  artist_wave: 30 треков.
+
+## v0.2.2 — 2026-12-12
+Статус: волна починена, лимиты списков убраны; собрано.
+
+### Что изменилось
+- «Моя волна» переведена со станции на **радио-сессии** (как в приложении Яндекса):
+  `POST /rotor/session/new` (seeds user:onyourwave) → `POST /rotor/session/{id}/tracks`
+  с queue уже полученных треков. Старт — 30 треков (6 партий по 5), при окончании
+  очереди волна автоматически добирает следующую партию (бесконечно, без повторов).
+- Фолбэк на старую станцию, если сессия недоступна.
+- SoundCloud: лайки грузятся всеми страницами (`linked_partitioning`, next_href,
+  limit=200, до 5000), а не первые 50.
+
+### Проверено
+- Живой тест: wave_start → 30 треков, wave_more → +5 новых (сессия сохраняется).
+- cargo check/test, node --check.
+
+## v0.2.1 — 2026-12-12
+Статус: удобство и внешний вид; собрано.
+
+### Что изменилось
+- Громкость: широкий ползунок + проценты, колесо мыши (шаг 1%), стрелки (1%),
+  значение сохраняется.
+- Темы провайдеров: у Яндекса — фиолетово-розовый фон, у SoundCloud — оранжевый;
+  плавный кроссфейд фоновых слоёв и акцентных цветов при переключении.
+- Треки: наведение показывает ▶; в строке появились ♥ (лайк/анлайк: Яндекс
+  `/users/{uid}/likes/tracks/add-multiple|remove`, SoundCloud `track_likes` PUT/DELETE)
+  и «+» (в очередь). Лайкнутые треки подтягиваются при входе.
+- README обновлён.
+
+### Проверено
+- cargo check/build, node --check; логика лайков — по openapi/docs (живой тест
+  требует аккаунта пользователя).
+
+## v0.2.0 — 2026-12-12
+Статус: добавлен SoundCloud с входом; собрано.
+
+### Что изменилось
+- Провайдеры: переключатель «Яндекс» / «SoundCloud» в сайдбаре; выбор сохраняется
+  в config (`provider`).
+- `soundcloud.rs`: client_id из `m.soundcloud.com` (regex `"clientId":"<32>"`, fallback
+  константа), API v2 (search, charts `kind=trending`, likes, playlists, playlist,
+  track, media/transcoding), обложки: i1→i2, `-large`→`-t500x500`.
+- Вход SoundCloud: WebView2 на m.soundcloud.com/signin, опрос cookie `oauth_token`
+  через `WebviewWindow::cookies()`, проверка через api-auth/connect/session и /me,
+  сохранение токена. Есть ручная вставка токена.
+- Воспроизведение SoundCloud: HLS (fMP4) через hls.js в WebView (CORS `*`),
+  `<audio>` + события; Яндекс/локальные — по-прежнему rodio. Кнопки плеера
+  ветвятся по типу трека.
+- Фон: анимированные градиентные пятна (bgdrift), блик на hero, блобы на экранах входа.
+- Гость SoundCloud: чарты и поиск без входа.
+
+### Проверено
+- cargo check/test зелёные (live-тест #[ignore]: search, charts 30, HLS URL).
+- Живой API из Rust: поиск, чарты, стрим-ссылка.
+- CSS/JS без BOM, node --check OK.
+
+### Осталось проверить вживую
+- Вход в SoundCloud (нужен аккаунт) и проигрывание HLS в окне.
+- Лайки/плейлисты после входа.
+
+## v0.1.1 — 2026-12-12
+Статус: вход переделан, сборка готова.
+
+### Что изменилось
+- Вход «в окне Яндекса» (Tauri WebView2) не грузил oauth.yandex.ru (белый экран) —
+  заменён на OAuth Device Flow: `POST /device/code` (client_id 23cabbbd…, confirmation
+  в браузере) → пользователь вводит код на ya.ru/device → приложение опрашивает
+  `/token` с `grant_type=device_code` (нестандартный Yandex-вариант, проверено curl:
+  до подтверждения отдаёт `authorization_pending`).
+- Кнопка «Зарегистрироваться» — открывает passport.yandex.ru/registration в браузере.
+- Парольный вход оставлен основным (endpoint принимает grant_type=password).
+- Исправления: защита от двойного переключения треков по `ended`, скрытие «Выйти»
+  у гостя.
+
+### Проверено
+- `cargo check/test` — OK, release build OK, UI входа и главный экран — скриншоты.
+- Device flow: `device/code` выдаёт код, token-poll отвечает `authorization_pending`
+  (полное подтверждение требует аккаунта).
+
+## v0.1.0 — 2026-12-12
+Статус: MVP собран и запускается.
+
+### Стек и архитектура
+- Tauri 2.13 (WebView2) + Rust-ядро; фронтенд — ванильные HTML/CSS/JS (без npm).
+- rodio 0.20 (symphonia) для воспроизведения; reqwest для API.
+- `src-tauri/src/yandex.rs` — весь неофициальный API Яндекс Музыки:
+  account/status, users/{uid}/playlists/list, playlists/{uid}/{kind}, search,
+  rotor station user:onyourwave, tracks/{key}/download-info → md5-подпись mp3.
+- `player.rs` — отдельный аудиопоток rodio + очередь команд, состояние для UI.
+- `config.rs` — `%APPDATA%\BrokenMusic\config.json` (токен, громкость, папка, логин).
+- `local.rs` — рекурсивный скан mp3/flac/wav/ogg.
+- Вход: password grant oauth.yandex.ru → фолбэк «окно Яндекса» (перехват токена
+  из редиректа/init-скрипта) → фолбэк ручной токен. Пароль не хранится.
+
+### Проверено
+- `cargo check` — OK; `cargo test` — 2/2 (парсер XML, обложки).
+- `cargo build --release` — OK; `dist\BrokenMusic.exe` (≈9 МБ), запускается.
+- UI проверен скриншотами: экран входа и главный экран (сайдбар, баннер волны,
+  карточки, плеер-бар) отрисованы корректно.
+
+### Не проверено вживую (нужен аккаунт пользователя)
+- Реальный вход (password grant / окно Яндекса) и стриминг треков.
+- Наличие подписки: API может отдавать preview/ошибку — обработка уже есть в UI.
+
+### Дальше
+1. Живой тест входа и воспроизведения; правки по фактическим ответам API.
+2. Провайдеры: Spotify (librespot, Premium), SoundCloud (client_id), VK Музыка.
+3. Плейлисты: лайки-кнопки, поиск внутри плейлиста, «добавить в очередь».

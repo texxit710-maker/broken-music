@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Basic capabilities for Broken Music",
+  "windows": ["main", "yandex-login", "mini"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
+}
