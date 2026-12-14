@@ -211,9 +211,8 @@ function pushMiniState() {
 }
 
 function updateProviderUI() {
-  document.querySelectorAll(".prov").forEach((b) => {
-    b.classList.toggle("active", b.dataset.provider === S.provider);
-  });
+  const sel = $("#prov-select");
+  if (sel) sel.value = S.provider;
   $("#nav-wave").classList.toggle("hidden", !isYandex());
   const lbl = $("#nav-likes-label");
   if (lbl) lbl.textContent = isVk() ? "Моя музыка" : "Мне нравится";
@@ -233,17 +232,27 @@ function applyConfig() {
   $("#avatar").textContent = (login || "?")[0].toUpperCase();
 
   const top = $("#top-login");
-  if (isYandex()) {
-    top.innerHTML =
-      '<span class="prov-badge">Яндекс</span>' + (login ? " @" + esc(login) : "");
-  } else if (isVk()) {
-    top.innerHTML =
-      '<span class="prov-badge vk">VK Музыка</span>' + (login ? " " + esc(login) : "");
-  } else {
-    top.innerHTML =
-      '<span class="prov-badge sc">SoundCloud</span>' +
-      (login ? " @" + esc(login) : S.scGuest ? " гость" : "");
-  }
+  const options = [
+    ["yandex", "Яндекс Музыка"],
+    ["sc", "SoundCloud"],
+    ["vk", "VK Музыка"],
+  ]
+    .map(
+      ([v, label]) =>
+        `<option value="${v}"${S.provider === v ? " selected" : ""}>${label}</option>`
+    )
+    .join("");
+  const userText =
+    isYandex()
+      ? login
+        ? " @" + esc(login)
+        : ""
+      : login
+      ? " " + esc(login)
+      : isSc() && S.scGuest
+      ? " гость"
+      : "";
+  top.innerHTML = `<select id="prov-select" class="prov-select" title="Источник музыки">${options}</select>${userText ? `<span class="top-user">${userText.trim()}</span>` : ""}`;
 
   const vol = Math.round((S.cfg.volume != null ? S.cfg.volume : 0.8) * 100);
   $("#vol").value = vol;
@@ -2110,8 +2119,8 @@ function bindGlobal() {
     });
   });
 
-  document.querySelectorAll(".prov").forEach((b) => {
-    b.addEventListener("click", () => setProvider(b.dataset.provider));
+  $("#top-login").addEventListener("change", (e) => {
+    if (e.target && e.target.id === "prov-select") setProvider(e.target.value);
   });
 
   $("#side-playlists").addEventListener("click", (e) => {
