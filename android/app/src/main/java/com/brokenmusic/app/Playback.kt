@@ -92,7 +92,32 @@ object Playback {
         }
         val t = current ?: return
         val myGen = ++gen
+        Repo.addRecentPlayed(t)
         notifyUi()
+
+        // офлайн-кэш: трек уже скачан — играем локальный файл без сети
+        val local = OfflineCache.localFile(t.id)
+        if (local != null) {
+            try {
+                Log.i(TAG, "play local: " + local.name)
+                val item = MediaItem.Builder()
+                    .setMediaId(t.id)
+                    .setUri(Uri.fromFile(local))
+                    .setMimeType(OfflineCache.mimeFor(local))
+                    .setMediaMetadata(metadataFor(t))
+                    .build()
+                val p = s.player
+                p.setMediaItem(item)
+                p.prepare()
+                p.play()
+                val nextTrack = Repo.queue.getOrNull(Repo.qi + 1)
+                if (nextTrack != null && OfflineCache.localFile(nextTrack.id) == null) StreamResolver.prefetch(nextTrack.id)
+                return
+            } catch (e: Exception) {
+                Log.e(TAG, "local play error", e)
+            }
+        }
+
         Thread {
             val info = StreamResolver.resolve(t.id)
             // заранее готовим ссылку на следующий трек — тогда переход/догрузка мгновенные
@@ -108,16 +133,11 @@ object Playback {
                 val url = info.url
                 val kind = info.kind
                 try {
-                    val mdBuilder = MediaMetadata.Builder()
-                        .setTitle(if (t.title.isEmpty()) "Без названия" else t.title)
-                        .setArtist(t.artist)
-                        .setAlbumTitle(t.album)
-                    if (t.cover.isNotEmpty()) mdBuilder.setArtworkUri(Uri.parse(t.cover))
                     val item = MediaItem.Builder()
                         .setMediaId(t.id)
                         .setUri(url)
                         .setMimeType(if (kind == "hls") MimeTypes.APPLICATION_M3U8 else MimeTypes.AUDIO_MPEG)
-                        .setMediaMetadata(mdBuilder.build())
+                        .setMediaMetadata(metadataFor(t))
                         .build()
                     val p = s.player
                     p.setMediaItem(item)
@@ -129,6 +149,15 @@ object Playback {
                 }
             }
         }.start()
+    }
+
+    private fun metadataFor(t: Track): MediaMetadata {
+        val mdBuilder = MediaMetadata.Builder()
+            .setTitle(if (t.title.isEmpty()) "Без названия" else t.title)
+            .setArtist(t.artist)
+            .setAlbumTitle(t.album)
+        if (t.cover.isNotEmpty()) mdBuilder.setArtworkUri(Uri.parse(t.cover))
+        return mdBuilder.build()
     }
 
     fun toggle() {

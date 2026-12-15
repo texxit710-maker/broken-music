@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         const val BTN_DEL_PL = 3
         const val BTN_SHUFFLE_LIKES = 4
         const val BTN_SHUFFLE_PL = 5
+        const val BTN_OFFLINE = 6
         private const val PAGE = 30
         private const val CHARTS_MAX = 300
     }
@@ -98,8 +99,15 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     // лента чартов (Главная)
     private var chartsOffset = 0
     private var chartsDone = false
+    private var chartsLoading = false
     private var chartsLoadingMore = false
     private var chartsRetryAt = 0L
+
+    // рекомендации (Главная): по последнему поиску и прослушанному
+    private val recs = mutableListOf<Track>()
+    private var recsLabel = ""
+    private var recsGen = 0
+    private var recsSig = ""
 
     // SoundCloud-плейлист
     private var scPlId = ""
@@ -131,6 +139,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Repo.init(this)
+        OfflineCache.init(this)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
@@ -293,6 +302,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         })
 
         Repo.addListener(repoListener)
+        OfflineCache.addListener(repoListener)
         Playback.addListener(playListener)
         Playback.toastFn = { msg -> toast(msg) }
 
@@ -303,6 +313,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
         if (Repo.token.isNotEmpty()) Repo.loadMe()
         loadCharts()
+        loadRecs()
 
         // Привязка к MediaSessionService: сервис создаётся и держит MediaSession.
         val future = MediaController.Builder(
@@ -342,6 +353,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
     override fun onDestroy() {
         Repo.removeListener(repoListener)
+        OfflineCache.removeListener(repoListener)
         Playback.removeListener(playListener)
         if (Playback.toastFn != null) Playback.toastFn = null
         ctrlFuture?.let { try { MediaController.releaseFuture(it) } catch (e: Exception) { } }
@@ -407,6 +419,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         renderContent()
         list.scrollToPosition(0)
         animateListIn()
+        if (t == "home") loadRecs()
     }
 
     /* ---------- рендер списка ---------- */
@@ -427,7 +440,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                 } else {
                     rows.add(MainAdapter.Row.BtnRow("⇄  Перемешать", MainAdapter.STYLE_GHOST, BTN_SHUFFLE_PL))
                 }
-                pl.tracks.forEachIndexed { i, t ->
+                visible(pl.tracks).forEachIndexed { i, t ->
                     rows.add(trackRow(t, i, plIdx))
                 }
                 rows.add(MainAdapter.Row.BtnRow("Удалить плейлист", MainAdapter.STYLE_DANGER, BTN_DEL_PL))
@@ -438,7 +451,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
         if (screen == "scpl") {
             rows.add(MainAdapter.Row.BackRow(scPlTitle.ifEmpty { "Плейлист" }))
-            val tr = scPlTracks
+            val tr = scPlTracks?.let { visible(it) }
             when {
                 tr == null -> rows.add(MainAdapter.Row.EmptyRow("Загружаю плейлист…"))
                 tr.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Пусто"))
@@ -450,17 +463,38 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
         when (tab) {
             "home" -> {
-                rows.add(
-                    MainAdapter.Row.Hero(
-                        if (Repo.loggedIn) "Лайки и плейлисты синхронизируются с аккаунтом."
-                        else "Слушай бесплатно. Аккаунт (регистрация на сайте) — для лайков и плейлистов."
+                val mine = myMusic()
+                if (mine.isNotEmpty()) {
+                    rows.add(
+                        MainAdapter.Row.Hero(
+                            title = "Твоя музыка",
+                            subtitle = "В библиотеке ${pluralTracks(mine.size)} — любимое и плейлисты. Слушай вперемешку.",
+                            button = "▶  Слушать моё",
+                            playMy = true
+                        )
                     )
-                )
-                rows.add(MainAdapter.Row.Header("Популярное сейчас", Repo.charts.size.toString()))
+                } else {
+                    rows.add(
+                        MainAdapter.Row.Hero(
+                            title = "Broken Music",
+                            subtitle = if (Repo.loggedIn) "Лайки и плейлисты синхронизируются с аккаунтом."
+                            else "Слушай бесплатно. Аккаунт (регистрация на сайте) — для лайков и плейлистов.",
+                            button = "▶  Слушать",
+                            playMy = false
+                        )
+                    )
+                }
+                val visRecs = visible(recs)
+                if (visRecs.isNotEmpty()) {
+                    rows.add(MainAdapter.Row.Header("Рекомендации", recsLabel))
+                    visRecs.forEachIndexed { i, t -> rows.add(trackRow(t, i, -1, "recs")) }
+                }
+                val visCharts = visible(Repo.charts)
+                rows.add(MainAdapter.Row.Header("Популярное сейчас", visCharts.size.toString()))
                 if (Repo.charts.isEmpty()) {
                     rows.add(MainAdapter.Row.EmptyRow("Загружаю чарты…"))
                 } else {
-                    Repo.charts.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
+                    visCharts.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
                     if (!chartsDone) {
                         rows.add(MainAdapter.Row.MoreRow(if (chartsLoadingMore) "Загружаю ещё…" else "Показать ещё"))
                     }
@@ -474,11 +508,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                         rows.add(MainAdapter.Row.Header("Плейлисты"))
                         sPlaylists.forEach { rows.add(MainAdapter.Row.ScPlRow(it)) }
                     }
-                    rows.add(MainAdapter.Row.Header("Треки", sTracks.size.toString()))
+                    val visTracks = visible(sTracks)
+                    rows.add(MainAdapter.Row.Header("Треки", visTracks.size.toString()))
                     when {
-                        sTracks.isEmpty() && sLoading -> rows.add(MainAdapter.Row.EmptyRow("Ищу…"))
-                        sTracks.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Ничего не найдено"))
-                        else -> sTracks.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
+                        visTracks.isEmpty() && sLoading -> rows.add(MainAdapter.Row.EmptyRow("Ищу…"))
+                        visTracks.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Ничего не найдено"))
+                        else -> visTracks.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
                     }
                     if (!sDone) {
                         rows.add(MainAdapter.Row.MoreRow(if (sLoadingMore) "Загружаю ещё…" else "Показать ещё"))
@@ -490,12 +525,14 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     rows.add(MainAdapter.Row.EmptyRow("Войди в аккаунт Broken Music, чтобы видеть любимые треки."))
                     rows.add(MainAdapter.Row.BtnRow("Войти", MainAdapter.STYLE_PRIMARY, BTN_LOGIN))
                 } else {
-                    rows.add(MainAdapter.Row.Header("Любимое", Repo.likes.size.toString()))
-                    if (Repo.likes.isEmpty()) {
+                    val visLikes = visible(Repo.likes)
+                    rows.add(MainAdapter.Row.Header("Любимое", visLikes.size.toString()))
+                    if (visLikes.isEmpty()) {
                         rows.add(MainAdapter.Row.EmptyRow("Пусто. Нажимай ♥ у треков, чтобы добавить их сюда."))
                     } else {
                         rows.add(MainAdapter.Row.BtnRow("⇄  Перемешать", MainAdapter.STYLE_GHOST, BTN_SHUFFLE_LIKES))
-                        Repo.likes.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
+                        rows.add(MainAdapter.Row.BtnRow(offlineBtnText(visLikes), MainAdapter.STYLE_GHOST, BTN_OFFLINE))
+                        visLikes.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
                     }
                 }
             }
@@ -535,19 +572,30 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         }
     }
 
+    private fun visible(list: List<Track>): List<Track> =
+        if (Repo.hiddenIds.isEmpty()) list else list.filter { it.id !in Repo.hiddenIds }
+
+    /** «Твоя музыка»: любимые треки + все треки из плейлистов (без повторов и скрытых). */
+    private fun myMusic(): List<Track> {
+        val out = LinkedHashMap<String, Track>()
+        for (t in Repo.likes) if (t.id !in Repo.hiddenIds) out[t.id] = t
+        for (pl in Repo.playlists) for (t in pl.tracks) if (t.id !in Repo.hiddenIds) out[t.id] = t
+        return out.values.toList()
+    }
+
     private fun activeList(): List<Track> = when {
-        screen == "pl" -> Repo.playlists.getOrNull(plIdx)?.tracks ?: emptyList()
-        screen == "scpl" -> scPlTracks ?: emptyList()
-        tab == "home" -> Repo.charts
-        tab == "search" -> sTracks
-        tab == "likes" -> Repo.likes
+        screen == "pl" -> visible(Repo.playlists.getOrNull(plIdx)?.tracks ?: emptyList())
+        screen == "scpl" -> visible(scPlTracks ?: emptyList())
+        tab == "home" -> visible(Repo.charts)
+        tab == "search" -> visible(sTracks)
+        tab == "likes" -> visible(Repo.likes)
         else -> emptyList()
     }
 
     /* ---------- коллбэки списка ---------- */
 
-    override fun onPlayTrack(track: Track, idx: Int) {
-        val l = activeList()
+    override fun onPlayTrack(track: Track, idx: Int, src: String) {
+        val l: List<Track> = if (src == "recs") visible(recs) else activeList()
         if (l.isEmpty()) return
         val i = l.indexOfFirst { it.id == track.id }
         Playback.playAt(l, if (i >= 0) i else idx)
@@ -591,8 +639,19 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         }
     }
 
-    override fun onHeroPlay() {
-        if (Repo.charts.isNotEmpty()) Playback.playAt(Repo.charts, 0)
+    override fun onHeroPlay(playMy: Boolean) {
+        if (playMy) {
+            val mine = myMusic()
+            if (mine.isNotEmpty()) {
+                val q = ArrayList(mine)
+                q.shuffle()
+                Playback.playAt(q, 0)
+                toast("Твоя музыка: ${pluralTracks(q.size)}")
+                return
+            }
+        }
+        val charts = visible(Repo.charts)
+        if (charts.isNotEmpty()) Playback.playAt(charts, 0)
         else toast("Чарты ещё загружаются")
     }
 
@@ -603,7 +662,38 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             BTN_DEL_PL -> confirmDeletePlaylist()
             BTN_SHUFFLE_LIKES -> shufflePlay(Repo.likes)
             BTN_SHUFFLE_PL -> shufflePlay(Repo.playlists.getOrNull(plIdx)?.tracks ?: emptyList())
+            BTN_OFFLINE -> startCaching()
         }
+    }
+
+    private fun offlineBtnText(likes: List<Track>): String {
+        if (likes.isEmpty()) return "⬇  Сохранить для офлайна"
+        val cached = OfflineCache.cachedCount(likes.map { it.id })
+        return when {
+            OfflineCache.running -> "⬇  Сохраняю для офлайна… $cached/${likes.size}"
+            cached >= likes.size -> "✓  Любимые доступны офлайн (${likes.size})"
+            else -> "⬇  Сохранить любимые для офлайна ($cached/${likes.size})"
+        }
+    }
+
+    /** Скачать все любимые треки в кэш для офлайн-прослушивания. */
+    private fun startCaching() {
+        val likes = visible(Repo.likes)
+        if (likes.isEmpty()) {
+            toast("Сначала добавь треки в любимое")
+            return
+        }
+        if (OfflineCache.running) {
+            toast("Загрузка уже идёт: ${OfflineCache.currentTitle.take(28)}")
+            return
+        }
+        val todo = likes.count { !OfflineCache.isCached(it.id) }
+        if (todo == 0) {
+            toast("Все любимые уже доступны офлайн")
+            return
+        }
+        OfflineCache.cacheAll(likes)
+        toast("Сохраняю для офлайна: $todo")
     }
 
     private fun shufflePlay(list: List<Track>) {
@@ -625,7 +715,8 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             "＋  В конец очереди",
             if (Repo.likedIds.contains(track.id)) "♥  Убрать из избранного" else "♥  В избранное",
             "＋  В плейлист",
-            "Aa  Текст песни"
+            "Aa  Текст песни",
+            "⊘  Не показывать трек"
         )
         AlertDialog.Builder(this)
             .setTitle(title)
@@ -636,6 +727,10 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     2 -> onLike(track)
                     3 -> onAdd(track)
                     4 -> openLyrics(track)
+                    5 -> {
+                        Repo.hideTrack(track.id)
+                        toast("Трек больше не будет показываться")
+                    }
                 }
             }
             .show()
@@ -650,20 +745,30 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     /* ---------- данные ---------- */
 
     private fun loadCharts() {
+        if (chartsLoading) return
+        chartsLoading = true
         Thread {
             val r = Api.charts(0)
             main.post {
+                chartsLoading = false
                 if (r.ok) {
                     val list = parseTracks(r.json.optJSONArray("tracks"))
-                    Repo.charts.clear()
-                    Repo.charts.addAll(list)
-                    chartsOffset = list.size
-                    chartsDone = list.size < PAGE || Repo.charts.size >= CHARTS_MAX
+                    if (list.isNotEmpty()) {
+                        Repo.charts.clear()
+                        Repo.charts.addAll(list)
+                        chartsOffset = list.size
+                        chartsDone = list.size < PAGE || Repo.charts.size >= CHARTS_MAX
+                        chartsRetryAt = 0L
+                    }
                     if (tab == "home") renderContent()
                 } else if (Repo.charts.isEmpty()) {
                     toast(r.error.ifEmpty { "Не удалось загрузить чарты" })
-                    chartsRetryAt = System.currentTimeMillis() + 10000
+                    chartsRetryAt = System.currentTimeMillis() + 7000
                     renderContent()
+                    // повторяем попытку, пока не загрузится (сеть могла моргнуть)
+                    main.postDelayed({
+                        if (Repo.charts.isEmpty() && screen == "tab" && tab == "home") loadCharts()
+                    }, 7000)
                 }
             }
         }.start()
@@ -719,8 +824,59 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                 sPlaylists.addAll(if (pl.ok) parseScPlaylists(pl.json.optJSONArray("playlists")) else mutableListOf())
                 sOffset = sTracks.size
                 sDone = sTracks.size < PAGE
+                Repo.setLastSearch(text, sTracks.firstOrNull())
                 renderContent()
                 if (tab == "search" && screen == "tab") list.scrollToPosition(0)
+                loadRecs()
+            }
+        }.start()
+    }
+
+    /** Рекомендации: похожие на последний поисковый запрос и недавно прослушанное (SoundCloud related). */
+    private fun loadRecs(force: Boolean = false) {
+        val seedTracks = ArrayList<Track>()
+        val searchSeed = Repo.lastQueryTop
+        val playedSeed = Repo.recentPlayed.firstOrNull()
+        if (searchSeed != null) seedTracks.add(searchSeed)
+        if (playedSeed != null && playedSeed.id != searchSeed?.id) seedTracks.add(playedSeed)
+        val sig = seedTracks.joinToString(",") { it.id } + "|" + Repo.lastQuery
+        if (!force && sig == recsSig) return
+        recsSig = sig
+        val gen = ++recsGen
+        if (seedTracks.isEmpty()) {
+            if (recs.isNotEmpty()) {
+                recs.clear()
+                recsLabel = ""
+                if (tab == "home" && screen == "tab") renderContent()
+            }
+            return
+        }
+        recsLabel = if (searchSeed != null && Repo.lastQuery.isNotEmpty()) {
+            "потому что ты искал «" + Repo.lastQuery.take(24) + "»"
+        } else {
+            "похоже на «" + (playedSeed?.title ?: "").take(24) + "»"
+        }
+        Thread {
+            val out = LinkedHashMap<String, Track>()
+            for (s in seedTracks) {
+                val r = Api.related(s.id)
+                if (r.ok) {
+                    for (t in parseTracks(r.json.optJSONArray("tracks"))) {
+                        if (out.size >= 20) break
+                        if (t.id == s.id) continue
+                        if (out.containsKey(t.id)) continue
+                        if (t.id in Repo.hiddenIds) continue
+                        if (Repo.recentPlayed.any { it.id == t.id }) continue
+                        out[t.id] = t
+                    }
+                }
+                if (out.size >= 20) break
+            }
+            main.post {
+                if (gen != recsGen) return@post
+                recs.clear()
+                recs.addAll(out.values)
+                if (tab == "home" && screen == "tab") renderContent()
             }
         }.start()
     }
@@ -928,6 +1084,15 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             accBody.addView(button("Личный кабинет на сайте", R.drawable.bg_btn_ghost, top = 10).apply {
                 setOnClickListener { openUrl(SITE_URL) }
             })
+            if (Repo.hiddenIds.isNotEmpty()) {
+                accBody.addView(button("Показать скрытые треки (${Repo.hiddenIds.size})", R.drawable.bg_btn_ghost, top = 10).apply {
+                    setOnClickListener {
+                        Repo.clearHidden()
+                        renderAcc()
+                        toast("Скрытые треки возвращены")
+                    }
+                })
+            }
         } else {
             accBody.addView(label("Email"))
             val email = input("you@example.com", false)
@@ -1264,11 +1429,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
     /* ---------- вспомогательное ---------- */
 
-    private fun trackRow(t: Track, i: Int, removeFromPl: Int = -1): MainAdapter.Row.TrackRow =
+    private fun trackRow(t: Track, i: Int, removeFromPl: Int = -1, src: String = ""): MainAdapter.Row.TrackRow =
         MainAdapter.Row.TrackRow(
             t, i, removeFromPl,
             liked = Repo.likedIds.contains(t.id),
-            cur = Repo.currentTrack?.id == t.id
+            cur = Repo.currentTrack?.id == t.id,
+            src = src
         )
 
     /** Плавное появление полноэкранной шторки (слайд снизу + фейд). */

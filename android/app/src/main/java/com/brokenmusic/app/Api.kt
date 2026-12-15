@@ -41,8 +41,12 @@ object Api {
             } catch (e: Exception) {
                 JSONObject().put("ok", false).put("error", "Некорректный ответ")
             }
+            if (code !in 200..299 || !json.optBoolean("ok", true)) {
+                android.util.Log.w("BMApi", "$method $path -> $code ${json.optString("error")}")
+            }
             return Res(code, json)
         } catch (e: Exception) {
+            android.util.Log.w("BMApi", "$method $path failed: $e")
             return Res(0, JSONObject().put("ok", false).put("error", "нет соединения"))
         } finally {
             try {
@@ -66,6 +70,8 @@ object Api {
     fun stream(id: String): Res = req("GET", "/sc/stream?id=" + enc(id))
     fun lyrics(id: String, durSec: Long = 0): Res =
         req("GET", "/sc/lyrics?id=" + enc(id) + (if (durSec > 0) "&dur=$durSec" else ""))
+
+    fun related(id: String): Res = req("GET", "/sc/related?id=" + enc(id))
 
     fun login(email: String, password: String): Res =
         req("POST", "/login", JSONObject().put("email", email).put("password", password))

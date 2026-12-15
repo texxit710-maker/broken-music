@@ -12,7 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     interface Callbacks {
-        fun onPlayTrack(track: Track, idx: Int)
+        fun onPlayTrack(track: Track, idx: Int, src: String)
         fun onLike(track: Track)
         fun onAdd(track: Track)
         fun onTrackMenu(track: Track)
@@ -21,12 +21,17 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         fun onOpenScPl(pl: ScPlaylist)
         fun onBack()
         fun onMore()
-        fun onHeroPlay()
+        fun onHeroPlay(playMy: Boolean)
         fun onBtn(id: Int)
     }
 
     sealed class Row {
-        data class Hero(val subtitle: String) : Row()
+        data class Hero(
+            val title: String = "Broken Music",
+            val subtitle: String = "",
+            val button: String = "▶  Слушать",
+            val playMy: Boolean = false
+        ) : Row()
         data class Header(val title: String, val count: String = "") : Row()
         /** removeFromPl >= 0 — строка в просмотре плейлиста: «＋» превращается в «✕ убрать». */
         data class TrackRow(
@@ -34,7 +39,8 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
             val idx: Int,
             val removeFromPl: Int = -1,
             val liked: Boolean = false,
-            val cur: Boolean = false
+            val cur: Boolean = false,
+            val src: String = ""
         ) : Row()
         data class PlRow(val pl: PlPlaylist, val idx: Int) : Row()
         data class ScPlRow(val pl: ScPlaylist) : Row()
@@ -77,7 +83,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
                 val b = new[n]
                 if (a::class != b::class) return false
                 return when (a) {
-                    is Row.TrackRow -> b is Row.TrackRow && a.track.id == b.track.id && a.removeFromPl == b.removeFromPl
+                    is Row.TrackRow -> b is Row.TrackRow && a.track.id == b.track.id && a.removeFromPl == b.removeFromPl && a.src == b.src
                     is Row.PlRow -> b is Row.PlRow && a.pl.id == b.pl.id
                     is Row.ScPlRow -> b is Row.ScPlRow && a.pl.id == b.pl.id
                     is Row.Header -> b is Row.Header && a.title == b.title
@@ -135,9 +141,13 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         val v = holder.itemView
         when (val row = items[position]) {
             is Row.Hero -> {
+                v.findViewById<TextView>(R.id.heroKicker).text =
+                    if (row.playMy) "ТВОЯ МУЗЫКА" else "BROKEN MUSIC"
+                v.findViewById<TextView>(R.id.heroTitle).text = row.title
                 v.findViewById<TextView>(R.id.heroSub).text = row.subtitle
-                v.findViewById<View>(R.id.heroPlay).setOnClickListener { cb.onHeroPlay() }
-                v.setOnClickListener { cb.onHeroPlay() }
+                v.findViewById<TextView>(R.id.heroPlay).text = row.button
+                v.findViewById<View>(R.id.heroPlay).setOnClickListener { cb.onHeroPlay(row.playMy) }
+                v.setOnClickListener { cb.onHeroPlay(row.playMy) }
             }
             is Row.Header -> {
                 v.findViewById<TextView>(R.id.headTitle).text = row.title
@@ -204,7 +214,10 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         val artistView = v.findViewById<TextView>(R.id.trackArtist)
         artistView.text = t.artist
         val dur = v.findViewById<TextView>(R.id.trackDur)
-        dur.text = if (t.durationMs > 0) fmtTime(t.durationMs / 1000) else ""
+        val durText = if (t.durationMs > 0) fmtTime(t.durationMs / 1000) else ""
+        dur.text = if (OfflineCache.isCached(t.id)) {
+            (if (durText.isEmpty()) "" else "$durText  ") + "✓"
+        } else durText
 
         v.setBackgroundResource(if (row.cur) R.drawable.bg_row_cur else R.drawable.bg_row)
 
@@ -227,7 +240,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
             addBtn.setOnClickListener { cb.onAdd(t) }
         }
 
-        v.setOnClickListener { cb.onPlayTrack(t, row.idx) }
+        v.setOnClickListener { cb.onPlayTrack(t, row.idx, row.src) }
         v.setOnLongClickListener {
             cb.onTrackMenu(t)
             true

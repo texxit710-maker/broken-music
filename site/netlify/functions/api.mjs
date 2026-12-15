@@ -265,39 +265,107 @@ function lrcToText(lrc) {
     .join("\n");
 }
 
-/** LRCLIB (lrclib.net): бесплатная база с синхронизированными текстами (LRC). */
-async function lrclibLyrics(artist, title, durSec) {
+/** Нормализация для сравнения: нижний регистр, без диакритики/знаков, ё→е. */
+function lrNorm(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ё/g, "е")
+    .replace(/[^a-zа-я0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function lrTokens(s) {
+  return lrNorm(s).split(" ").filter((w) => w.length >= 3);
+}
+
+/** Оценка кандидата LRCLIB: совпадение артиста/названия, длительность, наличие синхронизации. */
+function lrScore(x, aTokens, tTokens, durSec) {
+  if (!x || (!x.syncedLyrics && !x.plainLyrics)) return -99;
+  const ca = new Set(lrTokens(x.artistName));
+  const ct = new Set(lrTokens(x.trackName));
+  let aMatch = 0;
+  let tMatch = 0;
+  for (const w of aTokens) if (ca.has(w)) aMatch++;
+  for (const w of tTokens) if (ct.has(w)) tMatch++;
+  let s = 0;
+  if (x.syncedLyrics) s += 4;
+  if (x.plainLyrics) s += 1;
+  s += aMatch > 0 ? 4 : -3;
+  s += tMatch > 0 ? 3 : -3;
+  if (durSec > 0 && x.duration) {
+    const d = Math.abs(x.duration - durSec);
+    if (d < 4) s += 4;
+    else if (d < 10) s += 2;
+    else if (d >= 25) s -= 2;
+  }
+  return s;
+}
+
+/** LRCLIB (lrclib.net): бесплатная база с синхронизированными текстами (LRC).
+ *  Пробует несколько запросов: точный (артист+название), q=, первый токен артиста, только название;
+ *  кандидаты оцениваются по совпадению артиста/названия и длительности. */
+async function lrclibLyrics(artist, title, durSec, alt) {
   try {
-    if (!artist || !title) return null;
-    const u =
-      "https://lrclib.net/api/search?artist_name=" +
-      encodeURIComponent(artist) +
-      "&track_name=" +
-      encodeURIComponent(title);
-    const r = await fetch(u, {
-      headers: { "User-Agent": "BrokenMusic/0.8.0 (https://broken-music.netlify.app)", Accept: "application/json" },
-    });
-    if (!r.ok) return null;
-    const arr = await r.json();
-    if (!Array.isArray(arr) || !arr.length) return null;
-    const score = (x) => {
-      let s = 0;
-      if (x.syncedLyrics) s += 4;
-      if (x.plainLyrics) s += 1;
-      if (durSec > 0 && x.duration) {
-        const d = Math.abs(x.duration - durSec);
-        if (d < 4) s += 3;
-        else if (d < 12) s += 1;
+    if (!title) return null;
+    const clean = stripTitle(title) || title;
+    const dash = title.indexOf(" - ");
+    const aVariants = [];
+    if (artist) aVariants.push(artist);
+    if (alt && alt.artist) aVariants.push(alt.artist);
+    if (dash > 0) aVariants.push(title.slice(0, dash).trim());
+    const tVariants = [clean];
+    if (dash > 0) tVariants.push(stripTitle(title.slice(dash + 3)) || title.slice(dash + 3).trim());
+    const aTokens = Array.from(new Set(aVariants.flatMap(lrTokens)));
+    const tTokens = Array.from(new Set(tVariants.flatMap(lrTokens)));
+    if (!tTokens.length) return null;
+
+    const firstTok = aTokens.length ? aTokens[0] : "";
+    const queries = [];
+    if (artist) queries.push("artist_name=" + encodeURIComponent(artist) + "&track_name=" + encodeURIComponent(clean));
+    if (dash > 0) {
+      queries.push(
+        "artist_name=" +
+          encodeURIComponent(title.slice(0, dash).trim()) +
+          "&track_name=" +
+          encodeURIComponent(stripTitle(title.slice(dash + 3)) || clean)
+      );
+    }
+    if (artist) queries.push("q=" + encodeURIComponent(artist + " " + clean));
+    if (firstTok && firstTok !== lrNorm(artist)) queries.push("q=" + encodeURIComponent(firstTok + " " + clean));
+    queries.push("track_name=" + encodeURIComponent(clean));
+
+    const seen = new Set();
+    for (const q of queries) {
+      if (seen.has(q)) continue;
+      seen.add(q);
+      try {
+        const r = await fetch("https://lrclib.net/api/search?" + q, {
+          headers: { "User-Agent": "BrokenMusic/0.8.0 (https://broken-music.netlify.app)", Accept: "application/json" },
+        });
+        if (!r.ok) continue;
+        const arr = await r.json();
+        if (!Array.isArray(arr) || !arr.length) continue;
+        let best = null;
+        let bestScore = 5; // порог: должен совпасть артист или название + что-то ещё
+        for (const x of arr) {
+          const sc = lrScore(x, aTokens, tTokens, durSec);
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = x;
+          }
+        }
+        if (best) {
+          const synced = String(best.syncedLyrics || "");
+          const text = String(best.plainLyrics || "") || lrcToText(synced);
+          if (text) return { text, synced };
+        }
+      } catch (e) {
+        /* следующий запрос */
       }
-      return s;
-    };
-    arr.sort((a, b) => score(b) - score(a));
-    const best = arr[0];
-    if (!best || (!best.syncedLyrics && !best.plainLyrics)) return null;
-    const synced = String(best.syncedLyrics || "");
-    const text = String(best.plainLyrics || "") || lrcToText(synced);
-    if (!text) return null;
-    return { text, synced };
+    }
+    return null;
   } catch (e) {
     return null;
   }
@@ -323,13 +391,9 @@ async function findLyrics(id, cid, gh, durHint) {
   }
   const clean = stripTitle(title);
 
-  // 1) LRCLIB: пробуем (артист, название) и (артист из "A - B", B)
-  const pairs = [];
-  if (artist && clean) pairs.push([artist, clean]);
-  const dash = clean.indexOf(" - ");
-  if (dash > 0) pairs.push([clean.slice(0, dash).trim(), clean.slice(dash + 3).trim()]);
-  for (const [a, t] of pairs) {
-    const lr = await lrclibLyrics(a, t, durSec);
+  // 1) LRCLIB: несколько вариантов запроса (артист+название, q=, первый токен артиста, только название)
+  if (clean) {
+    const lr = await lrclibLyrics(artist, title, durSec);
     if (lr && lr.text) return { text: lr.text, synced: lr.synced || "", source: "lrclib", title, artist };
   }
 
@@ -426,6 +490,22 @@ async function scProxy(sub, url) {
     if (!cover) cover = scCover(v.user && v.user.avatar_url);
     const tracks = (v.tracks || []).map(scTrack).filter(Boolean);
     return json({ ok: true, playlist: { id: v.id, title: v.title || "Плейлист", cover, tracks } });
+  }
+
+  if (sub === "related") {
+    const id = url.searchParams.get("id");
+    if (!id) return json({ ok: false, error: "нет id" }, 400);
+    try {
+      const r = await fetch(
+        `${SC_API}/tracks/${encodeURIComponent(id)}/related?client_id=${cid}&limit=20`,
+        { headers: gh }
+      );
+      const v = await r.json();
+      const tracks = (v.collection || []).map(scTrack).filter(Boolean);
+      return json({ ok: true, tracks });
+    } catch (e) {
+      return json({ ok: false, error: "Не удалось загрузить похожие" }, 502);
+    }
   }
 
   if (sub === "lyrics") {

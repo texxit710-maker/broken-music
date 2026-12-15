@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Общее состояние приложения: аккаунт, библиотека (лайки/плейлисты), чарты, очередь. */
@@ -20,6 +21,14 @@ object Repo {
     val playlists = mutableListOf<PlPlaylist>()
     val likedIds = mutableSetOf<String>()
     val charts = mutableListOf<Track>()
+
+    /** Скрытые треки («не показывать»): не попадаются в списках, поиске и рекомендациях. */
+    val hiddenIds = mutableSetOf<String>()
+
+    /** История для рекомендаций: недавно прослушанное и последний поисковый запрос. */
+    val recentPlayed = mutableListOf<Track>()
+    var lastQuery: String = ""
+    var lastQueryTop: Track? = null
 
     /** Очередь воспроизведения и текущий индекс. */
     val queue = mutableListOf<Track>()
@@ -56,8 +65,62 @@ object Repo {
                     playlists.add(PlPlaylist.fromJson(o))
                 }
             }
+            val hj = p.getString("hidden_ids", "")
+            if (!hj.isNullOrEmpty()) {
+                val ha = JSONArray(hj)
+                for (i in 0 until ha.length()) hiddenIds.add(ha.optString(i))
+            }
+            val rp = p.getString("recent_played", "")
+            if (!rp.isNullOrEmpty()) recentPlayed.addAll(parseTracks(JSONArray(rp)))
+            lastQuery = p.getString("last_query", "") ?: ""
+            val lqt = p.getString("last_query_top", "")
+            if (!lqt.isNullOrEmpty()) {
+                try {
+                    lastQueryTop = Track.fromJson(JSONObject(lqt))
+                } catch (e: Exception) {
+                }
+            }
         } catch (e: Exception) {
         }
+    }
+
+    private fun saveHidden() {
+        val a = JSONArray()
+        hiddenIds.forEach { a.put(it) }
+        prefs?.edit()?.putString("hidden_ids", a.toString())?.apply()
+    }
+
+    /** Больше не показывать трек в списках, поиске и рекомендациях. */
+    fun hideTrack(id: String) {
+        if (id.isEmpty()) return
+        hiddenIds.add(id)
+        saveHidden()
+        notifyChanged()
+    }
+
+    fun clearHidden() {
+        hiddenIds.clear()
+        saveHidden()
+        notifyChanged()
+    }
+
+    fun addRecentPlayed(t: Track) {
+        if (t.id.isEmpty()) return
+        recentPlayed.removeAll { it.id == t.id }
+        recentPlayed.add(0, t)
+        while (recentPlayed.size > 10) recentPlayed.removeAt(recentPlayed.size - 1)
+        val a = JSONArray()
+        recentPlayed.forEach { a.put(it.toJson()) }
+        prefs?.edit()?.putString("recent_played", a.toString())?.apply()
+    }
+
+    fun setLastSearch(q: String, top: Track?) {
+        lastQuery = q
+        lastQueryTop = top
+        prefs?.edit()
+            ?.putString("last_query", q)
+            ?.putString("last_query_top", top?.toJson()?.toString() ?: "")
+            ?.apply()
     }
 
     val loggedIn: Boolean get() = token.isNotEmpty()

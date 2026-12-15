@@ -103,6 +103,9 @@ broken-music/
   строке — seek. Прокси scTrack отфильтровывает заглушки недоступных треков.
 - Оформление: Aurora Glass, иконка (mipmap mdpi..xxxhdpi), анимации (DiffUtil-список, шторки
   слайд+фейд, смена вкладок, press-scale кнопок, выезд мини-плеера, фейд обложек).
+- Рекомендации: `/api/sc/related?id=`, сиды — верхний результат последнего поиска + недавно
+  прослушанное (prefs); «Твоя музыка» (любимые + плейлисты вперемешку); скрытые треки
+  («⊘ Не показывать»); офлайн-кэш любимых (OfflineCache: HLS/progressive → файл, играет без сети).
 - Аккаунт: SharedPreferences (`bm`) — токен + кэш библиотеки; синхронизация /api/me, /api/library.
 - Сборка: `cd android; gradle assembleRelease` (JAVA_HOME = JDK 17+, ANDROID_HOME = C:\Android\Sdk);
   подпись — `android/keystore.properties` + `android/keystore/bm-release.jks` (вне git).
