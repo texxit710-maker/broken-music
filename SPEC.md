@@ -84,6 +84,21 @@ broken-music/
 - Сущности: Track {id, title, artists[], album, duration, cover}, Playlist {kind,
   title, owner, count, cover}.
 
+## 7. Android-приложение (v0.8.0)
+- Папка `android/`: Kotlin + Media3 ExoPlayer (HLS), AGP 9.5.3 / Gradle 9.9.4 (встроенный Kotlin),
+  compileSdk 37, minSdk 24, targetSdk 36, пакет `com.brokenmusic.app`.
+- Экраны: Главная (чарты), Поиск (треки+плейлисты, догрузка), Любимое, Плейлисты
+  (создать/удалить/просмотр), шторка плеера, мини-плеер, аккаунт (вход/выход; регистрация — сайт).
+- Звук: `PlaybackService : MediaSessionService` (уведомление-плеер, экран блокировки, фон),
+  очередь в `Playback` (shuffle / repeat 0-1-2), next/prev из MediaSession перехватываются
+  через `ForwardingSimpleBasePlayer`.
+- Поток: `StreamResolver` — /api/sc/stream, проверка m3u8 на DRM (FairPlay cbcs) и фолбэк на
+  прямой резолв SoundCloud с устройства.
+- Аккаунт: SharedPreferences (`bm`) — токен + кэш библиотеки; синхронизация /api/me, /api/library.
+- Сборка: `cd android; gradle assembleRelease` (JAVA_HOME = JDK 17+, ANDROID_HOME = C:\Android\Sdk);
+  подпись — `android/keystore.properties` + `android/keystore/bm-release.jks` (вне git).
+- APK: `dist\BrokenMusic-android-v0.8.0.apk`.
+
 ## Чек-лист задач (MVP, тонким срезом)
 1. [x] Каркас Tauri: окно «Broken Music», тёмный скелет UI (сайдбар, контент, плеер-бар).
 2. [x] yandex.rs: сохранение токена, /account/status, «Мне нравится» + «Мои плейлисты» в сайдбаре.
@@ -127,15 +142,22 @@ broken-music/
     «Любимое» и сайдбар объединяют Яндекс + SoundCloud + VK; модалка «Аккаунты»
     (Войти/Выйти по сервисам); новый вид Aurora Glass (стекло + градиенты
     #7c5cff→#22d3ee).
-26b. [~] v0.7.1: мобильная PWA (site/public/m/, прокси /api/sc/* в api.mjs) — код готов,
-    деплой на Netlify заблокирован: «credit usage exceeded» (нужны кредиты/новый период).
+26b. [x] v0.7.1: мобильная PWA (site/public/m/, прокси /api/sc/* в api.mjs) — развёрнута в v0.7.2.
 26. [x] v0.7.0: подключения Яндекс/SoundCloud/VK убраны; свой аккаунт Broken Music —
     сайт https://broken-music.netlify.app (папка site/: Netlify Functions +
     Blobs: register/login/logout/me/library), регистрация только на сайте; в приложении
     вход по email/паролю (модалка «Аккаунт Broken Music»); лайки и плейлисты в аккаунте;
     музыка — открытый SoundCloud (гость) + локальные файлы.
 
+27. [x] v0.8.0: нативное Android-приложение (Kotlin + Media3 ExoPlayer): экраны, плеер, MediaSession
+    (уведомление/локскрин), аккаунт и синхронизация, обход DRM-потока; APK собран, подписан;
+    GitHub-релиз v0.8.0.
+
 ## Журнал решений
+- 2026-12-15 — Android: нативный Kotlin + Media3 вместо WebView-обёртки; очередь ведёт `Playback`
+  (URL потока добывается на трек), next/prev из MediaSession перехватываются через
+  `ForwardingSimpleBasePlayer.handleSeek`; прокси с серверных IP SoundCloud отдаёт FairPlay-DRM HLS
+  (/cbcs/, SAMPLE-AES) → `StreamResolver` проверяет m3u8 и резолвит напрямую с устройства.
 - 2026-12-12 — MVP только Яндекс Музыка; Spotify/SoundCloud/VK — после, через провайдеры.
 - 2026-12-12 — Tauri 2 вместо нативного GUI: быстрый UI, Rust-ядро, профиль пользователя.
 - 2026-12-14 — VK Музыка — не отдельный сайт/веб-вью, а такой же провайдер-библиотека,

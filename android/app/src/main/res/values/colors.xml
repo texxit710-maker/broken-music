@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#070810</color>
+    <color name="bg2">#0A0C16</color>
+    <color name="text">#F4F5FB</color>
+    <color name="muted">#9AA0B8</color>
+    <color name="muted2">#7B8199</color>
+    <color name="accent">#7C5CFF</color>
+    <color name="accent2">#22D3EE</color>
+    <color name="pink">#FF5EA8</color>
+    <color name="white">#FFFFFF</color>
+    <color name="glass">#14FFFFFF</color>
+    <color name="glass_border">#1FFFFFFF</color>
+    <color name="mini_bg">#EB141626</color>
+    <color name="tabbar_bg">#F00A0B16</color>
+</resources>

@@ -1,5 +1,37 @@
 # DEV-JOURNAL — Broken Music
 
+## v0.8.0 (Android) — 2026-12-15
+Статус: нативное Android-приложение (Kotlin + Media3 ExoPlayer) собрано и подписано; GitHub-релиз v0.8.0.
+
+### Что сделано
+- `android/` — самостоятельный Gradle-проект (AGP 9.5.3, Gradle 9.9.4, встроенный Kotlin, compileSdk 37,
+  minSdk 24, targetSdk 36), пакет `com.brokenmusic.app`, версия 0.8.0 (versionCode 800).
+- UI (Aurora Glass, русский, XML + RecyclerView): Главная (hero + чарты SC), Поиск (треки + плейлисты,
+  «Показать ещё»), Любимое, Плейлисты (создать/удалить/просмотр), шторка плеера (обложка, seek,
+  play/pause, next/prev, shuffle, repeat 0/1/2, ♥, «В плейлист»), мини-плеер, шторка аккаунта
+  (вход email/пароль, регистрация — ссылка на сайт, выход), шторка «Добавить в плейлист».
+- Звук: Media3 ExoPlayer 1.11.1 (exoplayer + exoplayer-hls + session), `PlaybackService : MediaSessionService`
+  — foreground-сервис, уведомление-плеер, экран блокировки; next/prev из MediaSession перехватываются
+  в `ForwardingSimpleBasePlayer.handleSeek` → очередь `Playback`.
+- Аккаунт: SharedPreferences (`bm`) — токен + кэш библиотеки; синхронизация /api/me и /api/library.
+- `StreamResolver`: /api/sc/stream → проверка m3u8 на DRM (SAMPLE-AES / skd:// / cbcs); если с серверных
+  IP SoundCloud отдаёт FairPlay-поток — прямой резолв с устройства (client_id из m.soundcloud.com →
+  api-v2 tracks → transcodings → незашифрованный HLS).
+- Подпись: свой keystore `android/keystore/bm-release.jks` + `android/keystore.properties` (в .gitignore).
+- APK: `dist\BrokenMusic-android-v0.8.0.apk` (~6 МБ); GitHub-релиз v0.8.0.
+
+### Проверено
+- `gradle assembleRelease` — BUILD SUCCESSFUL; apksigner verify — подпись CN=Broken Music.
+- aapt2 dump badging: com.brokenmusic.app 0.8.0 (800), minSdk 24, targetSdk 36, разрешения
+  INTERNET/WAKE_LOCK/FOREGROUND_SERVICE(_MEDIA_PLAYBACK)/POST_NOTIFICATIONS, сервис PlaybackService
+  (foregroundServiceType=mediaPlayback, intent-filter MediaSessionService).
+- Прокси с серверного IP отдаёт cbcs-DRM HLS (init.mp4: enca/tenc/cbcs); прямой резолв с домашней
+  сети на 4 треках чарта — незашифрованный HLS (aac_160k или mp3) — ок.
+
+### Не проверено на устройстве
+- Установка/запуск на телефоне (RMX3871, Android 16): adb потерял устройство после сборки;
+  установить и проверить (чарты, воспроизведение, уведомление, скриншот) при подключении.
+
 ## v0.7.2 — 2026-12-15
 Статус: переезд на новый Netlify-аккаунт; сайт + API + мобильная PWA задеплоены.
 

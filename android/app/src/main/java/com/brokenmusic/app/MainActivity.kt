@@ -1,0 +1,1003 @@
+package com.brokenmusic.app
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.cardview.widget.CardView
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.common.util.concurrent.ListenableFuture
+
+class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
+
+    companion object {
+        const val SITE_URL = "https://broken-music.netlify.app"
+        const val BTN_LOGIN = 1
+        const val BTN_NEW_PL = 2
+        const val BTN_DEL_PL = 3
+        private const val PAGE = 30
+    }
+
+    private lateinit var list: RecyclerView
+    private lateinit var adapter: MainAdapter
+    private lateinit var qInput: EditText
+    private lateinit var searchBar: View
+    private lateinit var mini: View
+    private lateinit var playerSheet: View
+    private lateinit var accSheet: View
+    private lateinit var plpickSheet: View
+    private lateinit var accBtn: TextView
+    private lateinit var plSeek: SeekBar
+    private lateinit var accBody: LinearLayout
+    private lateinit var plpickList: LinearLayout
+    private lateinit var newPlName: EditText
+
+    private var ctrlFuture: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+
+    private var tab = "home"
+    private var screen = "tab" // tab | pl | scpl
+    private var plIdx = -1
+
+    // поиск
+    private var sq = ""
+    private val sTracks = mutableListOf<Track>()
+    private val sPlaylists = mutableListOf<ScPlaylist>()
+    private var sOffset = 0
+    private var sDone = true
+    private var sLoading = false
+    private var sLoadingMore = false
+
+    // SoundCloud-плейлист
+    private var scPlId = ""
+    private var scPlTitle = ""
+    private var scPlTracks: MutableList<Track>? = null
+
+    private var sheetTrack: Track? = null
+    private var seekDragging = false
+    private var lastCurId: String? = null
+
+    private val main = Handler(Looper.getMainLooper())
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var searchRunnable: Runnable? = null
+
+    private val seekRunnable = object : Runnable {
+        override fun run() {
+            updateSeekUi()
+            main.postDelayed(this, 500)
+        }
+    }
+
+    private val repoListener: () -> Unit = { onRepoChanged() }
+    private val playListener: () -> Unit = { onPlayChanged() }
+
+    private val notifPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Repo.init(this)
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        setContentView(R.layout.activity_main)
+
+        val root = findViewById<View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val sb = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(sb.left, sb.top, sb.right, sb.bottom)
+            insets
+        }
+
+        list = findViewById(R.id.list)
+        list.layoutManager = LinearLayoutManager(this)
+        adapter = MainAdapter(this)
+        list.adapter = adapter
+        qInput = findViewById(R.id.q)
+        searchBar = findViewById(R.id.searchBar)
+        mini = findViewById(R.id.mini)
+        playerSheet = findViewById(R.id.playerSheet)
+        accSheet = findViewById(R.id.accSheet)
+        plpickSheet = findViewById(R.id.plpickSheet)
+        accBtn = findViewById(R.id.accBtn)
+        plSeek = findViewById(R.id.plSeek)
+        accBody = findViewById(R.id.accBody)
+        plpickList = findViewById(R.id.plpickList)
+        newPlName = findViewById(R.id.newPlName)
+
+        accBtn.setOnClickListener { openAccount() }
+        findViewById<View>(R.id.tabHome).setOnClickListener { switchTab("home") }
+        findViewById<View>(R.id.tabSearch).setOnClickListener { switchTab("search") }
+        findViewById<View>(R.id.tabLikes).setOnClickListener { switchTab("likes") }
+        findViewById<View>(R.id.tabPls).setOnClickListener { switchTab("playlists") }
+
+        findViewById<View>(R.id.miniOpen).setOnClickListener { showPlayer() }
+        findViewById<View>(R.id.miniPlay).setOnClickListener { Playback.toggle() }
+        findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(false) }
+
+        findViewById<View>(R.id.plClose).setOnClickListener { hidePlayer() }
+        findViewById<View>(R.id.plAcc).setOnClickListener { openAccount() }
+        findViewById<View>(R.id.plPlayWrap).setOnClickListener { Playback.toggle() }
+        findViewById<View>(R.id.plNext).setOnClickListener { Playback.next(false) }
+        findViewById<View>(R.id.plPrev).setOnClickListener { Playback.prev() }
+        findViewById<View>(R.id.plShuffle).setOnClickListener {
+            Playback.setShuffle(!Repo.shuffle)
+            toast(if (Repo.shuffle) "Перемешивание включено" else "Перемешивание выключено")
+        }
+        findViewById<View>(R.id.plRepeat).setOnClickListener {
+            Playback.cycleRepeat()
+            toast(
+                when (Repo.repeat) {
+                    0 -> "Повтор выключен"
+                    1 -> "Повтор всех"
+                    else -> "Повтор одного трека"
+                }
+            )
+        }
+        findViewById<View>(R.id.plLike).setOnClickListener { Playback.current?.let { onLike(it) } }
+        findViewById<View>(R.id.plAdd).setOnClickListener { Playback.current?.let { onAdd(it) } }
+
+        findViewById<View>(R.id.accClose).setOnClickListener { closeAccount() }
+        findViewById<View>(R.id.plpickClose).setOnClickListener { closePlPick() }
+        findViewById<View>(R.id.newPlBtn).setOnClickListener { createPlaylistFromSheet() }
+
+        plSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val d = Playback.duration()
+                    if (d > 0) {
+                        findViewById<TextView>(R.id.plCur).text = fmtTime((d * progress / 1000) / 1000)
+                    }
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                seekDragging = true
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                seekDragging = false
+                val d = Playback.duration()
+                val p = seekBar?.progress ?: 0
+                if (d > 0) Playback.seekTo(d * p / 1000)
+            }
+        })
+
+        qInput.doAfterTextChanged { s ->
+            val text = s?.toString()?.trim() ?: ""
+            searchRunnable?.let { searchHandler.removeCallbacks(it) }
+            if (text.length < 2) {
+                sq = text
+                sTracks.clear()
+                sPlaylists.clear()
+                sDone = true
+                sLoading = false
+                renderContent()
+                return@doAfterTextChanged
+            }
+            val r = Runnable { runSearch(text) }
+            searchRunnable = r
+            searchHandler.postDelayed(r, 500)
+        }
+        qInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                hideKeyboard()
+                true
+            } else {
+                false
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    playerSheet.visibility == View.VISIBLE -> hidePlayer()
+                    accSheet.visibility == View.VISIBLE -> closeAccount()
+                    plpickSheet.visibility == View.VISIBLE -> closePlPick()
+                    screen != "tab" -> {
+                        screen = "tab"
+                        plIdx = -1
+                        renderContent()
+                        list.scrollToPosition(0)
+                    }
+                    tab != "home" -> switchTab("home")
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+
+        Repo.addListener(repoListener)
+        Playback.addListener(playListener)
+        Playback.toastFn = { msg -> toast(msg) }
+
+        updateTabColors()
+        renderContent()
+        updateAccBtn()
+        updatePlayerUi()
+
+        if (Repo.token.isNotEmpty()) Repo.loadMe()
+        loadCharts()
+
+        // Привязка к MediaSessionService: сервис создаётся и держит MediaSession.
+        val future = MediaController.Builder(
+            this,
+            SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        ).buildAsync()
+        ctrlFuture = future
+        future.addListener({
+            try {
+                val c = future.get()
+                controller = c
+                c.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        onPlayChanged()
+                    }
+                })
+            } catch (e: Exception) {
+            }
+        }, ContextCompat.getMainExecutor(this))
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        main.postDelayed(seekRunnable, 500)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(seekRunnable)
+    }
+
+    override fun onDestroy() {
+        Repo.removeListener(repoListener)
+        Playback.removeListener(playListener)
+        if (Playback.toastFn != null) Playback.toastFn = null
+        ctrlFuture?.let { try { MediaController.releaseFuture(it) } catch (e: Exception) { } }
+        ctrlFuture = null
+        controller = null
+        super.onDestroy()
+    }
+
+    /* ---------- состояние ---------- */
+
+    private fun onRepoChanged() {
+        val err = Repo.syncError
+        if (err != null) {
+            Repo.syncError = null
+            toast("Не сохранилось: $err")
+        }
+        updateAccBtn()
+        renderContent()
+        updatePlayerUi()
+    }
+
+    private fun onPlayChanged() {
+        val curId = Playback.current?.id
+        if (curId != lastCurId) {
+            lastCurId = curId
+            renderContent()
+        }
+        updatePlayerUi()
+    }
+
+    private fun updateAccBtn() {
+        accBtn.text = if (Repo.loggedIn) {
+            Repo.userName.ifEmpty { Repo.userEmail }.substringBefore("@").ifEmpty { "Аккаунт" }
+        } else "Войти"
+    }
+
+    private fun updateTabColors() {
+        paintTab(R.id.tabHomeIcon, R.id.tabHomeLabel, tab == "home")
+        paintTab(R.id.tabSearchIcon, R.id.tabSearchLabel, tab == "search")
+        paintTab(R.id.tabLikesIcon, R.id.tabLikesLabel, tab == "likes")
+        paintTab(R.id.tabPlsIcon, R.id.tabPlsLabel, tab == "playlists")
+    }
+
+    private fun paintTab(iconId: Int, labelId: Int, active: Boolean) {
+        findViewById<ImageView>(iconId).setColorFilter(
+            if (active) Color.parseColor("#8B7BFF") else Color.parseColor("#7B8199")
+        )
+        findViewById<TextView>(labelId).setTextColor(
+            if (active) Color.WHITE else Color.parseColor("#7B8199")
+        )
+    }
+
+    private fun switchTab(t: String) {
+        tab = t
+        screen = "tab"
+        plIdx = -1
+        if (t != "search") hideKeyboard()
+        updateTabColors()
+        renderContent()
+        list.scrollToPosition(0)
+    }
+
+    /* ---------- рендер списка ---------- */
+
+    private fun renderContent() {
+        searchBar.visibility = if (screen == "tab" && tab == "search") View.VISIBLE else View.GONE
+        val rows = mutableListOf<MainAdapter.Row>()
+
+        if (screen == "pl") {
+            val pl = Repo.playlists.getOrNull(plIdx)
+            if (pl == null) {
+                screen = "tab"
+                plIdx = -1
+            } else {
+                rows.add(MainAdapter.Row.BackRow(pl.title.ifEmpty { "Плейлист" }))
+                if (pl.tracks.isEmpty()) {
+                    rows.add(MainAdapter.Row.EmptyRow("В плейлисте пока нет треков. Добавляй треки кнопкой ＋."))
+                }
+                pl.tracks.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                rows.add(MainAdapter.Row.BtnRow("Удалить плейлист", MainAdapter.STYLE_DANGER, BTN_DEL_PL))
+                adapter.setItems(rows)
+                return
+            }
+        }
+
+        if (screen == "scpl") {
+            rows.add(MainAdapter.Row.BackRow(scPlTitle.ifEmpty { "Плейлист" }))
+            val tr = scPlTracks
+            when {
+                tr == null -> rows.add(MainAdapter.Row.EmptyRow("Загружаю плейлист…"))
+                tr.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Пусто"))
+                else -> tr.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+            }
+            adapter.setItems(rows)
+            return
+        }
+
+        when (tab) {
+            "home" -> {
+                rows.add(
+                    MainAdapter.Row.Hero(
+                        if (Repo.loggedIn) "Лайки и плейлисты синхронизируются с аккаунтом."
+                        else "Слушай бесплатно. Аккаунт (регистрация на сайте) — для лайков и плейлистов."
+                    )
+                )
+                rows.add(MainAdapter.Row.Header("Популярное сейчас", Repo.charts.size.toString()))
+                if (Repo.charts.isEmpty()) rows.add(MainAdapter.Row.EmptyRow("Загружаю чарты…"))
+                else Repo.charts.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+            }
+            "search" -> {
+                if (sq.length < 2) {
+                    rows.add(MainAdapter.Row.EmptyRow("Введи название трека или исполнителя."))
+                } else {
+                    if (sPlaylists.isNotEmpty()) {
+                        rows.add(MainAdapter.Row.Header("Плейлисты"))
+                        sPlaylists.forEach { rows.add(MainAdapter.Row.ScPlRow(it)) }
+                    }
+                    rows.add(MainAdapter.Row.Header("Треки", sTracks.size.toString()))
+                    when {
+                        sTracks.isEmpty() && sLoading -> rows.add(MainAdapter.Row.EmptyRow("Ищу…"))
+                        sTracks.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Ничего не найдено"))
+                        else -> sTracks.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                    }
+                    if (!sDone) rows.add(MainAdapter.Row.MoreRow())
+                }
+            }
+            "likes" -> {
+                if (!Repo.loggedIn) {
+                    rows.add(MainAdapter.Row.EmptyRow("Войди в аккаунт Broken Music, чтобы видеть любимые треки."))
+                    rows.add(MainAdapter.Row.BtnRow("Войти", MainAdapter.STYLE_PRIMARY, BTN_LOGIN))
+                } else {
+                    rows.add(MainAdapter.Row.Header("Любимое", Repo.likes.size.toString()))
+                    if (Repo.likes.isEmpty()) {
+                        rows.add(MainAdapter.Row.EmptyRow("Пусто. Нажимай ♥ у треков, чтобы добавить их сюда."))
+                    } else {
+                        Repo.likes.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                    }
+                }
+            }
+            "playlists" -> {
+                if (!Repo.loggedIn) {
+                    rows.add(MainAdapter.Row.EmptyRow("Войди в аккаунт Broken Music — здесь будут твои плейлисты."))
+                    rows.add(MainAdapter.Row.BtnRow("Войти", MainAdapter.STYLE_PRIMARY, BTN_LOGIN))
+                } else {
+                    rows.add(MainAdapter.Row.Header("Плейлисты", Repo.playlists.size.toString()))
+                    if (Repo.playlists.isEmpty()) {
+                        rows.add(MainAdapter.Row.EmptyRow("Плейлистов пока нет."))
+                    } else {
+                        Repo.playlists.forEachIndexed { i, p -> rows.add(MainAdapter.Row.PlRow(p, i)) }
+                    }
+                    rows.add(MainAdapter.Row.BtnRow("＋ Новый плейлист", MainAdapter.STYLE_GHOST, BTN_NEW_PL))
+                }
+            }
+        }
+        adapter.setItems(rows)
+    }
+
+    private fun activeList(): List<Track> = when {
+        screen == "pl" -> Repo.playlists.getOrNull(plIdx)?.tracks ?: emptyList()
+        screen == "scpl" -> scPlTracks ?: emptyList()
+        tab == "home" -> Repo.charts
+        tab == "search" -> sTracks
+        tab == "likes" -> Repo.likes
+        else -> emptyList()
+    }
+
+    /* ---------- коллбэки списка ---------- */
+
+    override fun onPlayTrack(track: Track, idx: Int) {
+        val l = activeList()
+        if (l.isEmpty()) return
+        val i = l.indexOfFirst { it.id == track.id }
+        Playback.playAt(l, if (i >= 0) i else idx)
+    }
+
+    override fun onLike(track: Track) {
+        if (!Repo.toggleLike(track)) openAccount()
+    }
+
+    override fun onAdd(track: Track) {
+        if (!Repo.loggedIn) openAccount() else openPlPick(track)
+    }
+
+    override fun onOpenUserPl(idx: Int) {
+        plIdx = idx
+        screen = "pl"
+        hideKeyboard()
+        renderContent()
+        list.scrollToPosition(0)
+    }
+
+    override fun onOpenScPl(pl: ScPlaylist) {
+        openScPlaylist(pl.id)
+    }
+
+    override fun onBack() {
+        screen = "tab"
+        plIdx = -1
+        renderContent()
+        list.scrollToPosition(0)
+    }
+
+    override fun onMore() {
+        searchMore()
+    }
+
+    override fun onHeroPlay() {
+        if (Repo.charts.isNotEmpty()) Playback.playAt(Repo.charts, 0)
+        else toast("Чарты ещё загружаются")
+    }
+
+    override fun onBtn(id: Int) {
+        when (id) {
+            BTN_LOGIN -> openAccount()
+            BTN_NEW_PL -> promptNewPlaylist()
+            BTN_DEL_PL -> confirmDeletePlaylist()
+        }
+    }
+
+    /* ---------- данные ---------- */
+
+    private fun loadCharts() {
+        Thread {
+            val r = Api.charts()
+            main.post {
+                if (r.ok) {
+                    Repo.charts.clear()
+                    Repo.charts.addAll(parseTracks(r.json.optJSONArray("tracks")))
+                    if (tab == "home") renderContent()
+                } else if (Repo.charts.isEmpty()) {
+                    toast(r.error.ifEmpty { "Не удалось загрузить чарты" })
+                }
+            }
+        }.start()
+    }
+
+    private fun runSearch(text: String) {
+        sq = text
+        sLoading = true
+        sDone = true
+        renderContent()
+        Thread {
+            val tr = Api.search(text, 0)
+            val pl = Api.searchPlaylists(text, 0)
+            main.post {
+                if (sq != text) return@post
+                sLoading = false
+                sTracks.clear()
+                sTracks.addAll(if (tr.ok) parseTracks(tr.json.optJSONArray("tracks")) else mutableListOf())
+                sPlaylists.clear()
+                sPlaylists.addAll(if (pl.ok) parseScPlaylists(pl.json.optJSONArray("playlists")) else mutableListOf())
+                sOffset = sTracks.size
+                sDone = sTracks.size < PAGE
+                renderContent()
+                if (tab == "search" && screen == "tab") list.scrollToPosition(0)
+            }
+        }.start()
+    }
+
+    private fun searchMore() {
+        val text = sq
+        if (text.isEmpty() || sDone || sLoadingMore || sLoading) return
+        sLoadingMore = true
+        Thread {
+            val r = Api.search(text, sOffset)
+            main.post {
+                sLoadingMore = false
+                if (sq != text) return@post
+                if (r.ok) {
+                    val more = parseTracks(r.json.optJSONArray("tracks"))
+                    val have = sTracks.map { it.id }.toHashSet()
+                    for (t in more) if (have.add(t.id)) sTracks.add(t)
+                    sOffset += more.size
+                    if (more.size < PAGE) sDone = true
+                    renderContent()
+                } else {
+                    toast(r.error.ifEmpty { "Не удалось загрузить ещё" })
+                }
+            }
+        }.start()
+    }
+
+    private fun openScPlaylist(id: String) {
+        scPlId = id
+        scPlTitle = ""
+        scPlTracks = null
+        screen = "scpl"
+        hideKeyboard()
+        renderContent()
+        list.scrollToPosition(0)
+        Thread {
+            val r = Api.playlist(id)
+            main.post {
+                if (screen != "scpl" || scPlId != id) return@post
+                val pl = r.json.optJSONObject("playlist")
+                if (r.ok && pl != null) {
+                    scPlTitle = pl.optString("title", "Плейлист")
+                    scPlTracks = parseTracks(pl.optJSONArray("tracks")).toMutableList()
+                    renderContent()
+                    list.scrollToPosition(0)
+                } else {
+                    toast(r.error.ifEmpty { "Не удалось загрузить плейлист" })
+                    screen = "tab"
+                    renderContent()
+                }
+            }
+        }.start()
+    }
+
+    /* ---------- плеер ---------- */
+
+    private fun showPlayer() {
+        if (Playback.current == null) return
+        playerSheet.visibility = View.VISIBLE
+        layoutCover()
+        updatePlayerUi()
+        updateSeekUi()
+    }
+
+    private fun hidePlayer() {
+        playerSheet.visibility = View.GONE
+    }
+
+    private fun layoutCover() {
+        val dm = resources.displayMetrics
+        val size = minOf((dm.widthPixels * 0.74f).toInt(), (dm.heightPixels * 0.38f).toInt())
+        val card = findViewById<CardView>(R.id.plCoverCard)
+        val lp = FrameLayout.LayoutParams(size, size)
+        lp.gravity = Gravity.CENTER
+        card.layoutParams = lp
+    }
+
+    private fun updatePlayerUi() {
+        val t = Playback.current
+        if (t == null) {
+            mini.visibility = View.GONE
+            return
+        }
+        mini.visibility = View.VISIBLE
+
+        val p = Playback.svc?.player
+        val showPause = p != null && p.playWhenReady && p.playbackState != Player.STATE_ENDED
+        val playIcon = if (showPause) R.drawable.ic_pause else R.drawable.ic_play
+
+        findViewById<TextView>(R.id.miniTitle).text = t.title.ifEmpty { "Без названия" }
+        findViewById<TextView>(R.id.miniArtist).text = t.artist.ifEmpty { "Broken Music" }
+        CoverLoader.load(t.cover, findViewById(R.id.miniCoverImg), findViewById(R.id.miniCoverFallback))
+        findViewById<ImageView>(R.id.miniPlay).setImageResource(playIcon)
+
+        findViewById<ImageView>(R.id.plPlay).setImageResource(playIcon)
+        findViewById<TextView>(R.id.plTitle).text = t.title.ifEmpty { "Без названия" }
+        findViewById<TextView>(R.id.plArtist).text = t.artist
+        CoverLoader.load(t.cover, findViewById(R.id.plCoverImg), findViewById(R.id.plCoverFallback))
+
+        val liked = Repo.likedIds.contains(t.id)
+        val likeBtn = findViewById<TextView>(R.id.plLike)
+        likeBtn.text = if (liked) "♥  В избранном" else "♥  В избранное"
+        likeBtn.setTextColor(if (liked) getColor(R.color.pink) else Color.parseColor("#DFE2F2"))
+        likeBtn.setBackgroundResource(if (liked) R.drawable.bg_btn_row_liked else R.drawable.bg_btn_row)
+
+        findViewById<ImageView>(R.id.plShuffle).setColorFilter(
+            if (Repo.shuffle) getColor(R.color.accent2) else Color.parseColor("#9AA0B8")
+        )
+        findViewById<ImageView>(R.id.plRepeat).setColorFilter(
+            if (Repo.repeat != 0) getColor(R.color.accent2) else Color.parseColor("#9AA0B8")
+        )
+        findViewById<View>(R.id.plRepOne).visibility =
+            if (Repo.repeat == 2) View.VISIBLE else View.GONE
+
+        updateSeekUi()
+    }
+
+    private fun updateSeekUi() {
+        if (playerSheet.visibility != View.VISIBLE) return
+        val t = Playback.current ?: return
+        val dur = Playback.duration()
+        val pos = Playback.position()
+        findViewById<TextView>(R.id.plCur).text = fmtTime(pos / 1000)
+        findViewById<TextView>(R.id.plDur).text =
+            if (dur > 0) fmtTime(dur / 1000) else fmtTime(t.durationMs / 1000)
+        if (!seekDragging) {
+            plSeek.progress = if (dur > 0) {
+                ((pos.toFloat() / dur.toFloat()) * 1000).toInt().coerceIn(0, 1000)
+            } else 0
+        }
+    }
+
+    /* ---------- аккаунт ---------- */
+
+    private fun openAccount() {
+        renderAcc()
+        accSheet.visibility = View.VISIBLE
+    }
+
+    private fun closeAccount() {
+        accSheet.visibility = View.GONE
+        hideKeyboard()
+    }
+
+    private fun renderAcc() {
+        accBody.removeAllViews()
+        if (Repo.loggedIn) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_glass)
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            card.addView(TextView(this).apply {
+                text = Repo.userName.ifEmpty { Repo.userEmail }
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            card.addView(TextView(this).apply {
+                text = Repo.userEmail
+                textSize = 13f
+                setTextColor(getColor(R.color.muted))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(2) }
+            })
+            val stats = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(12) }
+            }
+            stats.addView(statBox(Repo.likes.size.toString(), "лайков", 0))
+            stats.addView(statBox(Repo.playlists.size.toString(), "плейлистов", dp(10)))
+            card.addView(stats)
+            accBody.addView(card)
+
+            accBody.addView(button("Выйти из аккаунта", R.drawable.bg_btn_ghost, top = 14).apply {
+                setOnClickListener {
+                    Repo.logout { closeAccount(); toast("Вы вышли из аккаунта") }
+                }
+            })
+            accBody.addView(button("Личный кабинет на сайте", R.drawable.bg_btn_ghost, top = 10).apply {
+                setOnClickListener { openUrl(SITE_URL) }
+            })
+        } else {
+            accBody.addView(label("Email"))
+            val email = input("you@example.com", false)
+            accBody.addView(email)
+            accBody.addView(label("Пароль"))
+            val pass = input("••••••••", true)
+            accBody.addView(pass)
+
+            val msg = TextView(this).apply {
+                textSize = 13f
+                setTextColor(Color.parseColor("#FF8AA6"))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            }
+            val loginBtn = button("Войти", R.drawable.bg_btn_primary, top = 12)
+            loginBtn.setOnClickListener {
+                val e = email.text.toString().trim()
+                val p = pass.text.toString()
+                if (e.isEmpty() || p.isEmpty()) {
+                    msg.text = "Введите email и пароль"
+                    return@setOnClickListener
+                }
+                loginBtn.isEnabled = false
+                loginBtn.text = "Вход…"
+                msg.text = ""
+                hideKeyboard()
+                Repo.login(e, p) { ok, err ->
+                    if (ok) {
+                        closeAccount()
+                        toast("Вход выполнен")
+                    } else {
+                        loginBtn.isEnabled = true
+                        loginBtn.text = "Войти"
+                        msg.text = err.ifEmpty { "Не удалось войти" }
+                    }
+                }
+            }
+            accBody.addView(loginBtn)
+            accBody.addView(msg)
+            accBody.addView(button("Регистрация на сайте", R.drawable.bg_btn_ghost, top = 10).apply {
+                setOnClickListener { openUrl(SITE_URL) }
+            })
+            accBody.addView(TextView(this).apply {
+                text = "Регистрация — только на сайте. Здесь просто войди с тем же email и паролем."
+                textSize = 12f
+                setTextColor(getColor(R.color.muted))
+                setLineSpacing(dp(2).toFloat(), 1f)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(14) }
+            })
+        }
+    }
+
+    private fun statBox(num: String, cap: String, marginStart: Int): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_glass)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { this.marginStart = marginStart }
+        }
+        box.addView(TextView(this).apply {
+            text = num
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        box.addView(TextView(this).apply {
+            text = cap
+            textSize = 11.5f
+            setTextColor(getColor(R.color.muted))
+        })
+        return box
+    }
+
+    /* ---------- добавление в плейлист ---------- */
+
+    private fun openPlPick(t: Track) {
+        if (!Repo.loggedIn) {
+            openAccount()
+            return
+        }
+        sheetTrack = t
+        newPlName.setText("")
+        renderPlPick()
+        plpickSheet.visibility = View.VISIBLE
+    }
+
+    private fun closePlPick() {
+        plpickSheet.visibility = View.GONE
+        sheetTrack = null
+        hideKeyboard()
+    }
+
+    private fun renderPlPick() {
+        plpickList.removeAllViews()
+        if (Repo.playlists.isEmpty()) {
+            plpickList.addView(TextView(this).apply {
+                text = "Плейлистов пока нет — создай ниже."
+                textSize = 13.5f
+                setTextColor(getColor(R.color.muted))
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            })
+            return
+        }
+        Repo.playlists.forEachIndexed { i, pl ->
+            val btn = TextView(this).apply {
+                text = (pl.title.ifEmpty { "Плейлист" }) + "   ·   " + pluralTracks(pl.tracks.size)
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+                setBackgroundResource(R.drawable.bg_glass)
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+            btn.setOnClickListener {
+                val st = sheetTrack ?: return@setOnClickListener
+                val err = Repo.addToPlaylist(i, st)
+                if (err == null) {
+                    toast("Добавлено в «${pl.title}»")
+                    closePlPick()
+                } else {
+                    toast(err)
+                }
+            }
+            plpickList.addView(btn)
+        }
+    }
+
+    private fun createPlaylistFromSheet() {
+        val name = newPlName.text.toString().trim()
+        if (name.isEmpty()) {
+            toast("Введите название плейлиста")
+            return
+        }
+        val pl = Repo.createPlaylist(name, sheetTrack)
+        if (pl == null) {
+            toast("Войдите в аккаунт")
+            return
+        }
+        newPlName.setText("")
+        hideKeyboard()
+        toast("Плейлист «$name» создан")
+        closePlPick()
+    }
+
+    private fun promptNewPlaylist() {
+        if (!Repo.loggedIn) {
+            openAccount()
+            return
+        }
+        val wrap = FrameLayout(this)
+        val inp = input("Название плейлиста", false)
+        wrap.setPadding(dp(20), dp(6), dp(20), 0)
+        wrap.addView(inp)
+        AlertDialog.Builder(this)
+            .setTitle("Новый плейлист")
+            .setView(wrap)
+            .setPositiveButton("Создать") { _, _ ->
+                val pl = Repo.createPlaylist(inp.text.toString(), null)
+                if (pl == null) toast("Введите название плейлиста")
+                else toast("Плейлист создан")
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun confirmDeletePlaylist() {
+        val idx = plIdx
+        val pl = Repo.playlists.getOrNull(idx) ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Удалить плейлист?")
+            .setMessage("«${pl.title}» будет удалён из аккаунта.")
+            .setPositiveButton("Удалить") { _, _ ->
+                screen = "tab"
+                plIdx = -1
+                Repo.deletePlaylist(idx)
+                renderContent()
+                list.scrollToPosition(0)
+                toast("Плейлист удалён")
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    /* ---------- вспомогательное ---------- */
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun label(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 12.5f
+        setTextColor(getColor(R.color.muted))
+        setTypeface(typeface, Typeface.BOLD)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(12)
+            bottomMargin = dp(6)
+        }
+    }
+
+    private fun input(hint: String, password: Boolean): EditText = EditText(this).apply {
+        this.hint = hint
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        setHintTextColor(getColor(R.color.muted2))
+        setBackgroundResource(R.drawable.bg_input)
+        setPadding(dp(14), 0, dp(14), 0)
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        inputType = if (password) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        )
+    }
+
+    private fun button(text: String, bgRes: Int, top: Int = 10): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        setBackgroundResource(bgRes)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(top) }
+        isClickable = true
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            toast("Не удалось открыть ссылку")
+        }
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
+    }
+}

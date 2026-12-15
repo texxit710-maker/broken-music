@@ -1,0 +1,13 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+
+# Секреты подписи — никогда в git
+keystore/
+keystore.properties

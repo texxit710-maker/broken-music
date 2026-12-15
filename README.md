@@ -48,9 +48,23 @@ cargo test               # unit-тесты парсеров
 cargo build --release    # exe в target\release\broken-music.exe
 ```
 
+## Android
+
+Нативное приложение (Kotlin + Media3 ExoPlayer, minSdk 24): APK `BrokenMusic-android-vX.Y.Z.apk` — в разделе Releases. Экраны: Главная (чарты SoundCloud), Поиск, Любимое, Плейлисты, плеер, мини-плеер; вход в аккаунт Broken Music (регистрация — на сайте https://broken-music.netlify.app); фоновое воспроизведение с уведомлением-плеером и управлением с экрана блокировки.
+
+Сборка (нужны JDK 17+ и Android SDK: platform 37, build-tools 36.0.0, `ANDROID_HOME`):
+
+```powershell
+cd android
+gradle assembleRelease     # APK: app\build\outputs\apk\release\app-release.apk
+```
+
+Подпись — из `android/keystore.properties` (в .gitignore). Код: `android/app/src/main/java/com/brokenmusic/app/` — MainActivity.kt (UI), MainAdapter.kt, Playback.kt (очередь), PlaybackService.kt (MediaSessionService + ExoPlayer), StreamResolver.kt (поток: /api/sc/stream + прямой резолв SoundCloud), Api.kt, Repo.kt, Models.kt, CoverLoader.kt.
+
 ## Структура
 
 ```
+android/             Android-приложение (Kotlin + Media3), отдельный Gradle-проект
 src/                 фронтенд: index.html, style.css, app.js, mini.html, vendor/hls.min.js
 src-tauri/
   src/main.rs        команды Tauri, окно входа VK/SoundCloud

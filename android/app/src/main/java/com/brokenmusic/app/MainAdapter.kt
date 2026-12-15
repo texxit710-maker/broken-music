@@ -1,0 +1,180 @@
+package com.brokenmusic.app
+
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+
+/** Адаптер единого списка: герой, заголовки, треки, плейлисты, кнопки, «пусто» и т.п. */
+class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    interface Callbacks {
+        fun onPlayTrack(track: Track, idx: Int)
+        fun onLike(track: Track)
+        fun onAdd(track: Track)
+        fun onOpenUserPl(idx: Int)
+        fun onOpenScPl(pl: ScPlaylist)
+        fun onBack()
+        fun onMore()
+        fun onHeroPlay()
+        fun onBtn(id: Int)
+    }
+
+    sealed class Row {
+        data class Hero(val subtitle: String) : Row()
+        data class Header(val title: String, val count: String = "") : Row()
+        data class TrackRow(val track: Track, val idx: Int) : Row()
+        data class PlRow(val pl: PlPlaylist, val idx: Int) : Row()
+        data class ScPlRow(val pl: ScPlaylist) : Row()
+        data class BackRow(val title: String) : Row()
+        data class MoreRow(val text: String = "Показать ещё") : Row()
+        data class EmptyRow(val text: String) : Row()
+        data class BtnRow(val text: String, val style: Int, val id: Int) : Row()
+    }
+
+    companion object {
+        const val T_HERO = 0
+        const val T_HEADER = 1
+        const val T_TRACK = 2
+        const val T_PL = 3
+        const val T_SCPL = 4
+        const val T_BACK = 5
+        const val T_MORE = 6
+        const val T_EMPTY = 7
+        const val T_BTN = 8
+
+        const val STYLE_PRIMARY = 1
+        const val STYLE_GHOST = 2
+        const val STYLE_DANGER = 3
+    }
+
+    class Holder(v: View) : RecyclerView.ViewHolder(v)
+
+    private var items: List<Row> = emptyList()
+
+    fun setItems(new: List<Row>) {
+        items = new
+        @Suppress("NotifyDataSetChanged")
+        notifyDataSetChanged()
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun getItemViewType(position: Int): Int = when (items[position]) {
+        is Row.Hero -> T_HERO
+        is Row.Header -> T_HEADER
+        is Row.TrackRow -> T_TRACK
+        is Row.PlRow -> T_PL
+        is Row.ScPlRow -> T_SCPL
+        is Row.BackRow -> T_BACK
+        is Row.MoreRow -> T_MORE
+        is Row.EmptyRow -> T_EMPTY
+        is Row.BtnRow -> T_BTN
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inf = LayoutInflater.from(parent.context)
+        val layout = when (viewType) {
+            T_HERO -> R.layout.item_hero
+            T_HEADER -> R.layout.item_header
+            T_TRACK -> R.layout.item_track
+            T_PL -> R.layout.item_playlist
+            T_SCPL -> R.layout.item_scplaylist
+            T_BACK -> R.layout.item_back
+            T_MORE -> R.layout.item_more
+            T_EMPTY -> R.layout.item_empty
+            else -> R.layout.item_button
+        }
+        return Holder(inf.inflate(layout, parent, false))
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val v = holder.itemView
+        when (val row = items[position]) {
+            is Row.Hero -> {
+                v.findViewById<TextView>(R.id.heroSub).text = row.subtitle
+                v.findViewById<View>(R.id.heroPlay).setOnClickListener { cb.onHeroPlay() }
+                v.setOnClickListener { cb.onHeroPlay() }
+            }
+            is Row.Header -> {
+                v.findViewById<TextView>(R.id.headTitle).text = row.title
+                val c = v.findViewById<TextView>(R.id.headCount)
+                c.text = row.count
+                c.visibility = if (row.count.isEmpty()) View.GONE else View.VISIBLE
+            }
+            is Row.TrackRow -> bindTrack(v, row)
+            is Row.PlRow -> {
+                val pl = row.pl
+                v.findViewById<TextView>(R.id.plTitle).text = pl.title.ifEmpty { "Плейлист" }
+                v.findViewById<TextView>(R.id.plSub).text = pluralTracks(pl.tracks.size)
+                val cover = pl.tracks.firstOrNull { it.cover.isNotEmpty() }?.cover ?: ""
+                CoverLoader.load(cover, v.findViewById(R.id.coverImg), v.findViewById(R.id.coverFallback))
+                v.setOnClickListener { cb.onOpenUserPl(row.idx) }
+            }
+            is Row.ScPlRow -> {
+                val pl = row.pl
+                v.findViewById<TextView>(R.id.scplTitle).text = pl.title
+                val parts = mutableListOf<String>()
+                if (pl.user.isNotEmpty()) parts.add(pl.user)
+                if (pl.trackCount > 0) parts.add(pluralTracks(pl.trackCount))
+                v.findViewById<TextView>(R.id.scplSub).text = parts.joinToString(" · ")
+                CoverLoader.load(pl.cover, v.findViewById(R.id.coverImg), v.findViewById(R.id.coverFallback))
+                v.setOnClickListener { cb.onOpenScPl(pl) }
+            }
+            is Row.BackRow -> {
+                v.findViewById<TextView>(R.id.backTitle).text = row.title
+                v.findViewById<View>(R.id.backBtn).setOnClickListener { cb.onBack() }
+            }
+            is Row.MoreRow -> {
+                v.findViewById<TextView>(R.id.moreBtn).text = row.text
+                v.setOnClickListener { cb.onMore() }
+            }
+            is Row.EmptyRow -> {
+                v.findViewById<TextView>(R.id.emptyText).text = row.text
+            }
+            is Row.BtnRow -> {
+                val b = v.findViewById<TextView>(R.id.btnText)
+                b.text = row.text
+                when (row.style) {
+                    STYLE_PRIMARY -> {
+                        b.setBackgroundResource(R.drawable.bg_btn_primary)
+                        b.setTextColor(v.context.getColor(R.color.white))
+                    }
+                    STYLE_DANGER -> {
+                        b.setBackgroundResource(R.drawable.bg_btn_row)
+                        b.setTextColor(v.context.getColor(R.color.pink))
+                    }
+                    else -> {
+                        b.setBackgroundResource(R.drawable.bg_btn_ghost)
+                        b.setTextColor(v.context.getColor(R.color.white))
+                    }
+                }
+                b.setOnClickListener { cb.onBtn(row.id) }
+            }
+        }
+    }
+
+    private fun bindTrack(v: View, row: Row.TrackRow) {
+        val t = row.track
+        val ctx = v.context
+        v.findViewById<TextView>(R.id.trackTitle).text = t.title.ifEmpty { "Без названия" }
+        val artistView = v.findViewById<TextView>(R.id.trackArtist)
+        artistView.text = t.artist
+        val dur = v.findViewById<TextView>(R.id.trackDur)
+        dur.text = if (t.durationMs > 0) fmtTime(t.durationMs / 1000) else ""
+
+        val isCur = Repo.currentTrack?.id == t.id
+        v.setBackgroundResource(if (isCur) R.drawable.bg_row_cur else R.drawable.bg_row)
+
+        CoverLoader.load(t.cover, v.findViewById(R.id.coverImg), v.findViewById(R.id.coverFallback))
+
+        val like = v.findViewById<ImageView>(R.id.likeBtn)
+        val liked = Repo.likedIds.contains(t.id)
+        like.setColorFilter(if (liked) ctx.getColor(R.color.pink) else ctx.getColor(R.color.muted))
+        like.setOnClickListener { cb.onLike(t) }
+        v.findViewById<View>(R.id.addBtn).setOnClickListener { cb.onAdd(t) }
+        v.setOnClickListener { cb.onPlayTrack(t, row.idx) }
+    }
+}
