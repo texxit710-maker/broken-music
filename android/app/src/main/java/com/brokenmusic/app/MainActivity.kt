@@ -62,6 +62,8 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private lateinit var playerSheet: View
     private lateinit var accSheet: View
     private lateinit var plpickSheet: View
+    private lateinit var lyricsSheet: View
+    private var lyricsGen = 0
     private lateinit var accBtn: TextView
     private lateinit var plSeek: SeekBar
     private lateinit var accBody: LinearLayout
@@ -153,6 +155,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         playerSheet = findViewById(R.id.playerSheet)
         accSheet = findViewById(R.id.accSheet)
         plpickSheet = findViewById(R.id.plpickSheet)
+        lyricsSheet = findViewById(R.id.lyricsSheet)
         accBtn = findViewById(R.id.accBtn)
         plSeek = findViewById(R.id.plSeek)
         accBody = findViewById(R.id.accBody)
@@ -190,8 +193,10 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             )
         }
         findViewById<View>(R.id.plLike).setOnClickListener { Playback.current?.let { onLike(it) } }
+        findViewById<View>(R.id.plLyrics).setOnClickListener { Playback.current?.let { openLyrics(it) } }
         findViewById<View>(R.id.plAdd).setOnClickListener { Playback.current?.let { onAdd(it) } }
 
+        findViewById<View>(R.id.lyrClose).setOnClickListener { closeLyrics() }
         findViewById<View>(R.id.accClose).setOnClickListener { closeAccount() }
         findViewById<View>(R.id.plpickClose).setOnClickListener { closePlPick() }
         findViewById<View>(R.id.newPlBtn).setOnClickListener { createPlaylistFromSheet() }
@@ -246,6 +251,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    lyricsSheet.visibility == View.VISIBLE -> closeLyrics()
                     playerSheet.visibility == View.VISIBLE -> hidePlayer()
                     accSheet.visibility == View.VISIBLE -> closeAccount()
                     plpickSheet.visibility == View.VISIBLE -> closePlPick()
@@ -340,6 +346,10 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         if (curId != lastCurId) {
             lastCurId = curId
             renderContent()
+            if (lyricsSheet.visibility == View.VISIBLE) {
+                val t = Playback.current
+                if (t != null) openLyrics(t) else closeLyrics()
+            }
         }
         updatePlayerUi()
     }
@@ -589,7 +599,8 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             "▶  Играть следующим",
             "＋  В конец очереди",
             if (Repo.likedIds.contains(track.id)) "♥  Убрать из избранного" else "♥  В избранное",
-            "＋  В плейлист"
+            "＋  В плейлист",
+            "Aa  Текст песни"
         )
         AlertDialog.Builder(this)
             .setTitle(title)
@@ -599,6 +610,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     1 -> Playback.addToQueue(track)
                     2 -> onLike(track)
                     3 -> onAdd(track)
+                    4 -> openLyrics(track)
                 }
             }
             .show()
@@ -786,7 +798,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
         val liked = Repo.likedIds.contains(t.id)
         val likeBtn = findViewById<TextView>(R.id.plLike)
-        likeBtn.text = if (liked) "♥  В избранном" else "♥  В избранное"
+        likeBtn.text = if (liked) "♥  В избранном" else "♥  Нравится"
         likeBtn.setTextColor(if (liked) getColor(R.color.pink) else Color.parseColor("#DFE2F2"))
         likeBtn.setBackgroundResource(if (liked) R.drawable.bg_btn_row_liked else R.drawable.bg_btn_row)
 
@@ -1059,6 +1071,42 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             }
             .setNegativeButton("Отмена", null)
             .show()
+    }
+
+    /* ---------- текст песни ---------- */
+
+    private fun openLyrics(t: Track) {
+        lyricsSheet.visibility = View.VISIBLE
+        val gen = ++lyricsGen
+        findViewById<TextView>(R.id.lyrTitle).text = t.title.ifEmpty { "Без названия" }
+        findViewById<TextView>(R.id.lyrArtist).text = t.artist
+        val body = findViewById<TextView>(R.id.lyrText)
+        val src = findViewById<TextView>(R.id.lyrSource)
+        body.text = "Загружаю текст…"
+        src.text = ""
+        Thread {
+            val r = Api.lyrics(t.id)
+            main.post {
+                if (gen != lyricsGen) return@post
+                val text = if (r.ok) r.json.optString("text", "") else ""
+                if (text.isNotBlank()) {
+                    body.text = text.trim()
+                    src.text = when (r.json.optString("source", "")) {
+                        "sc" -> "Источник: описание трека на SoundCloud"
+                        "ovh" -> "Источник: lyrics.ovh"
+                        else -> ""
+                    }
+                } else {
+                    body.text = "Текст не найден.\n\nДля многих треков SoundCloud текста нет в открытых базах — попробуй другой трек."
+                    src.text = ""
+                }
+            }
+        }.start()
+    }
+
+    private fun closeLyrics() {
+        lyricsSheet.visibility = View.GONE
+        lyricsGen++
     }
 
     /* ---------- вспомогательное ---------- */

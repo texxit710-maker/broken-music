@@ -390,4 +390,5 @@
     <include layout="@layout/sheet_player" />
     <include layout="@layout/sheet_account" />
     <include layout="@layout/sheet_plpick" />
+    <include layout="@layout/sheet_lyrics" />
 </FrameLayout>

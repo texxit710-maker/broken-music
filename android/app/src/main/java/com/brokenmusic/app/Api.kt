@@ -64,6 +64,7 @@ object Api {
     fun searchPlaylists(q: String, offset: Int): Res = req("GET", "/sc/search_playlists?q=" + enc(q) + "&offset=$offset")
     fun playlist(id: String): Res = req("GET", "/sc/playlist?id=" + enc(id))
     fun stream(id: String): Res = req("GET", "/sc/stream?id=" + enc(id))
+    fun lyrics(id: String): Res = req("GET", "/sc/lyrics?id=" + enc(id))
 
     fun login(email: String, password: String): Res =
         req("POST", "/login", JSONObject().put("email", email).put("password", password))

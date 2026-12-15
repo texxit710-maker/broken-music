@@ -193,6 +193,9 @@ function scCover(u) {
 function scTrack(t) {
   if (!t || t.id == null) return null;
   const user = t.user || {};
+  // недоступные/удалённые треки SoundCloud иногда приходят заглушкой без названия и автора —
+  // в выдачу их не пускаем (иначе в списках «Без названия» с пустой обложкой)
+  if (!t.title || !user.username) return null;
   let cover = scCover(t.artwork_url);
   if (!cover) cover = scCover(user.avatar_url);
   return {
@@ -205,6 +208,98 @@ function scTrack(t) {
     permalink: t.permalink_url || "",
     streamable: t.streamable !== false,
   };
+}
+
+function stripTitle(t) {
+  return String(t || "")
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Чистит описание трека SoundCloud: убирает ссылки, хэштеги и промо-строки. */
+function cleanScDescription(desc) {
+  const raw = String(desc || "").replace(/\r/g, "");
+  if (!raw.trim()) return "";
+  const promoStart =
+    /^(follow|stream|download|listen|out now|available now|spotify|apple music|itunes|instagram|telegram|vk\.com|t\.me|booking|for business|demo\b|mastered|mixed|artwork|cover art|photo|shot by|directed|all rights|©|℗|#|free dl|free download|link in bio|prod\.?\s*by|beat by|support|buy|premiere|exclusive)/i;
+  const out = [];
+  for (let l of raw.split("\n")) {
+    l = l.replace(/https?:\/\/\S+/g, "").replace(/#[^\s#]+/g, "").trim();
+    if (!l) continue;
+    if (promoStart.test(l)) continue;
+    out.push(l);
+  }
+  const text = out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return text.length >= 80 ? text : "";
+}
+
+const normWords = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/[^a-zа-яё0-9 ]+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+
+async function ovhLyrics(artist, title) {
+  try {
+    const q = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`, {
+      headers: { "User-Agent": SC_UA, Accept: "application/json" },
+    });
+    if (!q.ok) return "";
+    const j = await q.json();
+    return String(j.lyrics || "").trim();
+  } catch (e) {
+    return "";
+  }
+}
+
+/** Текст песни: описание трека SoundCloud → lyrics.ovh (точное совпадение → поиск с проверкой). */
+async function findLyrics(id, cid, gh) {
+  let title = "";
+  let artist = "";
+  let text = "";
+  let source = "";
+  try {
+    const r = await fetch(`${SC_API}/tracks/${encodeURIComponent(id)}?client_id=${cid}`, { headers: gh });
+    if (r.ok) {
+      const v = await r.json();
+      title = v.title || "";
+      artist = (v.user && v.user.username) || "";
+      text = cleanScDescription(v.description);
+      if (text) source = "sc";
+    }
+  } catch (e) {
+    /* ignore */
+  }
+  if (!text) {
+    const clean = stripTitle(title);
+    if (artist && clean) text = await ovhLyrics(artist, clean);
+    if (!text && clean) {
+      try {
+        const sg = await fetch(
+          `https://api.lyrics.ovh/suggest/${encodeURIComponent([artist, clean].filter(Boolean).join(" "))}`,
+          { headers: { "User-Agent": SC_UA, Accept: "application/json" } }
+        );
+        if (sg.ok) {
+          const j = await sg.json();
+          const d = (j.data || [])[0];
+          if (d && d.artist && d.title) {
+            const a = normWords(clean).filter((w) => w.length >= 4);
+            const b = normWords(d.title);
+            const overlap = a.some((w) => b.includes(w));
+            if (overlap) text = await ovhLyrics(d.artist.name, stripTitle(d.title) || d.title);
+          }
+        }
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    if (text) source = "ovh";
+  }
+  return { text, source, title, artist };
 }
 
 function scPlaylist(p) {
@@ -271,6 +366,14 @@ async function scProxy(sub, url) {
     if (!cover) cover = scCover(v.user && v.user.avatar_url);
     const tracks = (v.tracks || []).map(scTrack).filter(Boolean);
     return json({ ok: true, playlist: { id: v.id, title: v.title || "Плейлист", cover, tracks } });
+  }
+
+  if (sub === "lyrics") {
+    const id = url.searchParams.get("id");
+    if (!id) return json({ ok: false, error: "нет id" }, 400);
+    const r = await findLyrics(id, cid, gh);
+    if (!r.text) return json({ ok: false, error: "Текст не найден" }, 404);
+    return json({ ok: true, text: r.text, source: r.source });
   }
 
   if (sub === "stream") {

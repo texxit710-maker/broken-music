@@ -296,23 +296,37 @@
             android:background="@drawable/bg_btn_row"
             android:gravity="center"
             android:padding="11dp"
-            android:text="♥  В избранное"
+            android:text="♥  Нравится"
             android:textColor="#DFE2F2"
-            android:textSize="13sp"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/plLyrics"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_row"
+            android:gravity="center"
+            android:padding="11dp"
+            android:text="Aa  Текст"
+            android:textColor="#DFE2F2"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/plAdd"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_row"
             android:gravity="center"
             android:padding="11dp"
-            android:text="＋  В плейлист"
+            android:text="＋  Плейлист"
             android:textColor="#DFE2F2"
-            android:textSize="13sp"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
