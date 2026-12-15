@@ -58,7 +58,8 @@ object Api {
         s
     }
 
-    fun charts(): Res = req("GET", "/sc/charts")
+    fun charts(offset: Int = 0): Res =
+        req("GET", "/sc/charts" + (if (offset > 0) "?offset=$offset" else ""))
     fun search(q: String, offset: Int): Res = req("GET", "/sc/search?q=" + enc(q) + "&offset=$offset")
     fun searchPlaylists(q: String, offset: Int): Res = req("GET", "/sc/search_playlists?q=" + enc(q) + "&offset=$offset")
     fun playlist(id: String): Res = req("GET", "/sc/playlist?id=" + enc(id))

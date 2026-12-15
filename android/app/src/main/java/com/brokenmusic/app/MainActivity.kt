@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         const val BTN_SHUFFLE_LIKES = 4
         const val BTN_SHUFFLE_PL = 5
         private const val PAGE = 30
+        private const val CHARTS_MAX = 300
     }
 
     private lateinit var list: RecyclerView
@@ -82,6 +83,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private var sDone = true
     private var sLoading = false
     private var sLoadingMore = false
+
+    // лента чартов (Главная)
+    private var chartsOffset = 0
+    private var chartsDone = false
+    private var chartsLoadingMore = false
+    private var chartsRetryAt = 0L
 
     // SoundCloud-плейлист
     private var scPlId = ""
@@ -417,8 +424,14 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     )
                 )
                 rows.add(MainAdapter.Row.Header("Популярное сейчас", Repo.charts.size.toString()))
-                if (Repo.charts.isEmpty()) rows.add(MainAdapter.Row.EmptyRow("Загружаю чарты…"))
-                else Repo.charts.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                if (Repo.charts.isEmpty()) {
+                    rows.add(MainAdapter.Row.EmptyRow("Загружаю чарты…"))
+                } else {
+                    Repo.charts.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                    if (!chartsDone) {
+                        rows.add(MainAdapter.Row.MoreRow(if (chartsLoadingMore) "Загружаю ещё…" else "Показать ещё"))
+                    }
+                }
             }
             "search" -> {
                 if (sq.length < 2) {
@@ -470,20 +483,23 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         }
         adapter.setItems(rows)
         // если список не заполняет экран или пользователь уже внизу — догружаем сразу
-        if (screen == "tab" && tab == "search" && sq.length >= 2 && !sDone) {
-            main.post { maybeAutoLoadMore() }
-        }
+        if (screen == "tab") main.post { maybeAutoLoadMore() }
     }
 
-    /** Автодогрузка следующей страницы поиска, когда до конца списка осталось ~8 строк. */
+    /** Автодогрузка следующей страницы, когда до конца списка осталось ~8 строк. */
     private fun maybeAutoLoadMore() {
-        if (screen != "tab" || tab != "search") return
-        if (sq.length < 2 || sDone || sLoading || sLoadingMore) return
+        if (screen != "tab") return
+        val needSearch = tab == "search" && sq.length >= 2 && !sDone && !sLoading && !sLoadingMore
+        val needHome = tab == "home" && !chartsDone && !chartsLoadingMore && Repo.charts.isNotEmpty() &&
+            System.currentTimeMillis() >= chartsRetryAt
+        if (!needSearch && !needHome) return
         val lm = list.layoutManager as? LinearLayoutManager ?: return
         val total = adapter.itemCount
         if (total == 0) return
         val last = lm.findLastVisibleItemPosition()
-        if (last >= total - 8 || !list.canScrollVertically(1)) searchMore()
+        if (last >= total - 8 || !list.canScrollVertically(1)) {
+            if (needSearch) searchMore() else loadChartsMore()
+        }
     }
 
     private fun activeList(): List<Track> = when {
@@ -532,7 +548,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     }
 
     override fun onMore() {
-        searchMore()
+        if (screen == "tab" && tab == "home") {
+            chartsRetryAt = 0L
+            loadChartsMore()
+        } else {
+            searchMore()
+        }
     }
 
     override fun onHeroPlay() {
@@ -593,15 +614,44 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
     private fun loadCharts() {
         Thread {
-            val r = Api.charts()
+            val r = Api.charts(0)
             main.post {
                 if (r.ok) {
+                    val list = parseTracks(r.json.optJSONArray("tracks"))
                     Repo.charts.clear()
-                    Repo.charts.addAll(parseTracks(r.json.optJSONArray("tracks")))
+                    Repo.charts.addAll(list)
+                    chartsOffset = list.size
+                    chartsDone = list.size < PAGE || Repo.charts.size >= CHARTS_MAX
                     if (tab == "home") renderContent()
                 } else if (Repo.charts.isEmpty()) {
                     toast(r.error.ifEmpty { "Не удалось загрузить чарты" })
+                    chartsRetryAt = System.currentTimeMillis() + 10000
+                    renderContent()
                 }
+            }
+        }.start()
+    }
+
+    private fun loadChartsMore() {
+        if (chartsLoadingMore || chartsDone) return
+        chartsLoadingMore = true
+        val offset = chartsOffset
+        renderContent()
+        Thread {
+            val r = Api.charts(offset)
+            main.post {
+                chartsLoadingMore = false
+                if (r.ok) {
+                    val more = parseTracks(r.json.optJSONArray("tracks"))
+                    val have = Repo.charts.map { it.id }.toHashSet()
+                    for (t in more) if (have.add(t.id)) Repo.charts.add(t)
+                    chartsOffset += more.size
+                    if (more.size < PAGE || Repo.charts.size >= CHARTS_MAX) chartsDone = true
+                } else {
+                    chartsRetryAt = System.currentTimeMillis() + 10000
+                    toast(r.error.ifEmpty { "Не удалось загрузить ещё" })
+                }
+                renderContent()
             }
         }.start()
     }
@@ -642,6 +692,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         val text = sq
         if (text.isEmpty() || sDone || sLoadingMore || sLoading) return
         sLoadingMore = true
+        renderContent()
         Thread {
             val r = Api.search(text, sOffset)
             main.post {

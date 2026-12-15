@@ -93,7 +93,11 @@ broken-music/
   очередь в `Playback` (shuffle / repeat 0-1-2), next/prev из MediaSession перехватываются
   через `ForwardingSimpleBasePlayer`.
 - Поток: `StreamResolver` — /api/sc/stream, проверка m3u8 на DRM (FairPlay cbcs) и фолбэк на
-  прямой резолв SoundCloud с устройства.
+  прямой резолв SoundCloud с устройства; кэш ссылок 8 мин + предзагрузка следующего трека.
+- Лента «Популярное сейчас» бесконечная: `/api/sc/charts?offset=N` (прокси SoundCloud charts),
+  автодогрузка при скролле; поиск — автодогрузка (порог 8 строк / список не скроллится).
+- Плейлисты: создать, удалить, убрать трек («✕»), «⇄ Перемешать»; долгое нажатие на трек — меню
+  (играть следующим, в конец очереди, ♥, в плейлист).
 - Аккаунт: SharedPreferences (`bm`) — токен + кэш библиотеки; синхронизация /api/me, /api/library.
 - Сборка: `cd android; gradle assembleRelease` (JAVA_HOME = JDK 17+, ANDROID_HOME = C:\Android\Sdk);
   подпись — `android/keystore.properties` + `android/keystore/bm-release.jks` (вне git).

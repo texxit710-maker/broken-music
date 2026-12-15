@@ -226,8 +226,9 @@ async function scProxy(sub, url) {
   const gh = { "User-Agent": SC_UA, Accept: "application/json", Referer: "https://soundcloud.com/" };
 
   if (sub === "charts") {
+    const off = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
     const r = await fetch(
-      `${SC_API}/charts?kind=trending&genre=soundcloud:genres:all-music&limit=30&client_id=${cid}`,
+      `${SC_API}/charts?kind=trending&genre=soundcloud:genres:all-music&limit=30&offset=${off}&client_id=${cid}`,
       { headers: gh }
     );
     const v = await r.json();
