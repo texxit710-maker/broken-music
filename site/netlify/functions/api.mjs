@@ -256,50 +256,110 @@ async function ovhLyrics(artist, title) {
   }
 }
 
-/** Текст песни: описание трека SoundCloud → lyrics.ovh (точное совпадение → поиск с проверкой). */
-async function findLyrics(id, cid, gh) {
+/** LRC → обычный текст (на случай, если у записи LRCLIB есть только syncedLyrics). */
+function lrcToText(lrc) {
+  return String(lrc || "")
+    .split("\n")
+    .map((l) => l.replace(/\[[^\]]*\]\s*/g, "").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** LRCLIB (lrclib.net): бесплатная база с синхронизированными текстами (LRC). */
+async function lrclibLyrics(artist, title, durSec) {
+  try {
+    if (!artist || !title) return null;
+    const u =
+      "https://lrclib.net/api/search?artist_name=" +
+      encodeURIComponent(artist) +
+      "&track_name=" +
+      encodeURIComponent(title);
+    const r = await fetch(u, {
+      headers: { "User-Agent": "BrokenMusic/0.8.0 (https://broken-music.netlify.app)", Accept: "application/json" },
+    });
+    if (!r.ok) return null;
+    const arr = await r.json();
+    if (!Array.isArray(arr) || !arr.length) return null;
+    const score = (x) => {
+      let s = 0;
+      if (x.syncedLyrics) s += 4;
+      if (x.plainLyrics) s += 1;
+      if (durSec > 0 && x.duration) {
+        const d = Math.abs(x.duration - durSec);
+        if (d < 4) s += 3;
+        else if (d < 12) s += 1;
+      }
+      return s;
+    };
+    arr.sort((a, b) => score(b) - score(a));
+    const best = arr[0];
+    if (!best || (!best.syncedLyrics && !best.plainLyrics)) return null;
+    const synced = String(best.syncedLyrics || "");
+    const text = String(best.plainLyrics || "") || lrcToText(synced);
+    if (!text) return null;
+    return { text, synced };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Текст песни: LRCLIB (с синхронизацией) → описание трека SoundCloud → lyrics.ovh. */
+async function findLyrics(id, cid, gh, durHint) {
   let title = "";
   let artist = "";
-  let text = "";
-  let source = "";
+  let descText = "";
+  let durSec = Number(durHint) || 0;
   try {
     const r = await fetch(`${SC_API}/tracks/${encodeURIComponent(id)}?client_id=${cid}`, { headers: gh });
     if (r.ok) {
       const v = await r.json();
       title = v.title || "";
       artist = (v.user && v.user.username) || "";
-      text = cleanScDescription(v.description);
-      if (text) source = "sc";
+      descText = cleanScDescription(v.description);
+      if (!durSec && v.duration) durSec = Math.round(v.duration / 1000);
     }
   } catch (e) {
     /* ignore */
   }
-  if (!text) {
-    const clean = stripTitle(title);
-    if (artist && clean) text = await ovhLyrics(artist, clean);
-    if (!text && clean) {
-      try {
-        const sg = await fetch(
-          `https://api.lyrics.ovh/suggest/${encodeURIComponent([artist, clean].filter(Boolean).join(" "))}`,
-          { headers: { "User-Agent": SC_UA, Accept: "application/json" } }
-        );
-        if (sg.ok) {
-          const j = await sg.json();
-          const d = (j.data || [])[0];
-          if (d && d.artist && d.title) {
-            const a = normWords(clean).filter((w) => w.length >= 4);
-            const b = normWords(d.title);
-            const overlap = a.some((w) => b.includes(w));
-            if (overlap) text = await ovhLyrics(d.artist.name, stripTitle(d.title) || d.title);
-          }
-        }
-      } catch (e) {
-        /* ignore */
-      }
-    }
-    if (text) source = "ovh";
+  const clean = stripTitle(title);
+
+  // 1) LRCLIB: пробуем (артист, название) и (артист из "A - B", B)
+  const pairs = [];
+  if (artist && clean) pairs.push([artist, clean]);
+  const dash = clean.indexOf(" - ");
+  if (dash > 0) pairs.push([clean.slice(0, dash).trim(), clean.slice(dash + 3).trim()]);
+  for (const [a, t] of pairs) {
+    const lr = await lrclibLyrics(a, t, durSec);
+    if (lr && lr.text) return { text: lr.text, synced: lr.synced || "", source: "lrclib", title, artist };
   }
-  return { text, source, title, artist };
+
+  // 2) описание трека на SoundCloud
+  if (descText) return { text: descText, synced: "", source: "sc", title, artist };
+
+  // 3) lyrics.ovh
+  let text = "";
+  if (artist && clean) text = await ovhLyrics(artist, clean);
+  if (!text && clean) {
+    try {
+      const sg = await fetch(
+        `https://api.lyrics.ovh/suggest/${encodeURIComponent([artist, clean].filter(Boolean).join(" "))}`,
+        { headers: { "User-Agent": SC_UA, Accept: "application/json" } }
+      );
+      if (sg.ok) {
+        const j = await sg.json();
+        const d = (j.data || [])[0];
+        if (d && d.artist && d.title) {
+          const a = normWords(clean).filter((w) => w.length >= 4);
+          const b = normWords(d.title);
+          const overlap = a.some((w) => b.includes(w));
+          if (overlap) text = await ovhLyrics(d.artist.name, stripTitle(d.title) || d.title);
+        }
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  return { text, synced: "", source: text ? "ovh" : "", title, artist };
 }
 
 function scPlaylist(p) {
@@ -371,9 +431,9 @@ async function scProxy(sub, url) {
   if (sub === "lyrics") {
     const id = url.searchParams.get("id");
     if (!id) return json({ ok: false, error: "нет id" }, 400);
-    const r = await findLyrics(id, cid, gh);
+    const r = await findLyrics(id, cid, gh, url.searchParams.get("dur"));
     if (!r.text) return json({ ok: false, error: "Текст не найден" }, 404);
-    return json({ ok: true, text: r.text, source: r.source });
+    return json({ ok: true, text: r.text, synced: r.synced || "", source: r.source });
   }
 
   if (sub === "stream") {

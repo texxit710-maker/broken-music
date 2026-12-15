@@ -12,15 +12,21 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -64,6 +70,9 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private lateinit var plpickSheet: View
     private lateinit var lyricsSheet: View
     private var lyricsGen = 0
+    private var lyrTimes: LongArray = LongArray(0)
+    private var lyrViews: MutableList<TextView> = mutableListOf()
+    private var lyrCur = -1
     private lateinit var accBtn: TextView
     private lateinit var plSeek: SeekBar
     private lateinit var accBody: LinearLayout
@@ -100,6 +109,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private var sheetTrack: Track? = null
     private var seekDragging = false
     private var lastCurId: String? = null
+    private var miniShown = false
 
     private val main = Handler(Looper.getMainLooper())
     private val searchHandler = Handler(Looper.getMainLooper())
@@ -161,6 +171,18 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         accBody = findViewById(R.id.accBody)
         plpickList = findViewById(R.id.plpickList)
         newPlName = findViewById(R.id.newPlName)
+
+        // двухцветный логотип в шапке
+        val brand = findViewById<TextView>(R.id.brandName)
+        brand.text = SpannableStringBuilder("Broken ").append(
+            "Music",
+            ForegroundColorSpan(Color.parseColor("#9C8CFF")),
+            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        addPressAnim(findViewById(R.id.plPlayWrap))
+        addPressAnim(findViewById(R.id.miniPlay))
+        addPressAnim(findViewById(R.id.miniPrev))
+        addPressAnim(findViewById(R.id.miniNext))
 
         accBtn.setOnClickListener { openAccount() }
         findViewById<View>(R.id.tabHome).setOnClickListener { switchTab("home") }
@@ -384,6 +406,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         updateTabColors()
         renderContent()
         list.scrollToPosition(0)
+        animateListIn()
     }
 
     /* ---------- рендер списка ---------- */
@@ -405,7 +428,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     rows.add(MainAdapter.Row.BtnRow("⇄  Перемешать", MainAdapter.STYLE_GHOST, BTN_SHUFFLE_PL))
                 }
                 pl.tracks.forEachIndexed { i, t ->
-                    rows.add(MainAdapter.Row.TrackRow(t, i, removeFromPl = plIdx))
+                    rows.add(trackRow(t, i, plIdx))
                 }
                 rows.add(MainAdapter.Row.BtnRow("Удалить плейлист", MainAdapter.STYLE_DANGER, BTN_DEL_PL))
                 adapter.setItems(rows)
@@ -419,7 +442,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             when {
                 tr == null -> rows.add(MainAdapter.Row.EmptyRow("Загружаю плейлист…"))
                 tr.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Пусто"))
-                else -> tr.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                else -> tr.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
             }
             adapter.setItems(rows)
             return
@@ -437,7 +460,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                 if (Repo.charts.isEmpty()) {
                     rows.add(MainAdapter.Row.EmptyRow("Загружаю чарты…"))
                 } else {
-                    Repo.charts.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                    Repo.charts.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
                     if (!chartsDone) {
                         rows.add(MainAdapter.Row.MoreRow(if (chartsLoadingMore) "Загружаю ещё…" else "Показать ещё"))
                     }
@@ -455,7 +478,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     when {
                         sTracks.isEmpty() && sLoading -> rows.add(MainAdapter.Row.EmptyRow("Ищу…"))
                         sTracks.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Ничего не найдено"))
-                        else -> sTracks.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                        else -> sTracks.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
                     }
                     if (!sDone) {
                         rows.add(MainAdapter.Row.MoreRow(if (sLoadingMore) "Загружаю ещё…" else "Показать ещё"))
@@ -472,7 +495,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                         rows.add(MainAdapter.Row.EmptyRow("Пусто. Нажимай ♥ у треков, чтобы добавить их сюда."))
                     } else {
                         rows.add(MainAdapter.Row.BtnRow("⇄  Перемешать", MainAdapter.STYLE_GHOST, BTN_SHUFFLE_LIKES))
-                        Repo.likes.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                        Repo.likes.forEachIndexed { i, t -> rows.add(trackRow(t, i)) }
                     }
                 }
             }
@@ -544,6 +567,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         hideKeyboard()
         renderContent()
         list.scrollToPosition(0)
+        animateListIn()
     }
 
     override fun onOpenScPl(pl: ScPlaylist) {
@@ -555,6 +579,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         plIdx = -1
         renderContent()
         list.scrollToPosition(0)
+        animateListIn()
     }
 
     override fun onMore() {
@@ -732,6 +757,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         hideKeyboard()
         renderContent()
         list.scrollToPosition(0)
+        animateListIn()
         Thread {
             val r = Api.playlist(id)
             main.post {
@@ -755,14 +781,14 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
     private fun showPlayer() {
         if (Playback.current == null) return
-        playerSheet.visibility = View.VISIBLE
+        showSheet(playerSheet)
         layoutCover()
         updatePlayerUi()
         updateSeekUi()
     }
 
     private fun hidePlayer() {
-        playerSheet.visibility = View.GONE
+        hideSheet(playerSheet)
     }
 
     private fun layoutCover() {
@@ -777,10 +803,28 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private fun updatePlayerUi() {
         val t = Playback.current
         if (t == null) {
-            mini.visibility = View.GONE
+            if (miniShown) {
+                miniShown = false
+                mini.animate().cancel()
+                mini.animate().alpha(0f).translationY(dp(18).toFloat()).setDuration(150).withEndAction {
+                    if (!miniShown) {
+                        mini.visibility = View.GONE
+                        mini.alpha = 1f
+                        mini.translationY = 0f
+                    }
+                }.start()
+            }
             return
         }
-        mini.visibility = View.VISIBLE
+        if (!miniShown) {
+            miniShown = true
+            mini.animate().cancel()
+            mini.visibility = View.VISIBLE
+            mini.alpha = 0f
+            mini.translationY = dp(20).toFloat()
+            mini.animate().alpha(1f).translationY(0f).setDuration(240)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
 
         val p = Playback.svc?.player
         val showPause = p != null && p.playWhenReady && p.playbackState != Player.STATE_ENDED
@@ -820,6 +864,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         val pos = Playback.position()
         val frac = if (dur > 0) ((pos.toFloat() / dur.toFloat()) * 1000).toInt().coerceIn(0, 1000) else 0
         findViewById<android.widget.ProgressBar>(R.id.miniProg).progress = frac
+        if (lyricsSheet.visibility == View.VISIBLE) updateLyricsHighlight(false)
         if (playerSheet.visibility != View.VISIBLE) return
         findViewById<TextView>(R.id.plCur).text = fmtTime(pos / 1000)
         findViewById<TextView>(R.id.plDur).text =
@@ -831,11 +876,11 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
 
     private fun openAccount() {
         renderAcc()
-        accSheet.visibility = View.VISIBLE
+        showSheet(accSheet)
     }
 
     private fun closeAccount() {
-        accSheet.visibility = View.GONE
+        hideSheet(accSheet)
         hideKeyboard()
     }
 
@@ -971,11 +1016,11 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         sheetTrack = t
         newPlName.setText("")
         renderPlPick()
-        plpickSheet.visibility = View.VISIBLE
+        showSheet(plpickSheet)
     }
 
     private fun closePlPick() {
-        plpickSheet.visibility = View.GONE
+        hideSheet(plpickSheet)
         sheetTrack = null
         hideKeyboard()
     }
@@ -1076,40 +1121,199 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     /* ---------- текст песни ---------- */
 
     private fun openLyrics(t: Track) {
-        lyricsSheet.visibility = View.VISIBLE
+        showSheet(lyricsSheet)
         val gen = ++lyricsGen
         findViewById<TextView>(R.id.lyrTitle).text = t.title.ifEmpty { "Без названия" }
         findViewById<TextView>(R.id.lyrArtist).text = t.artist
         val body = findViewById<TextView>(R.id.lyrText)
+        val lines = findViewById<LinearLayout>(R.id.lyrLines)
         val src = findViewById<TextView>(R.id.lyrSource)
+        lines.removeAllViews()
+        lyrViews = mutableListOf()
+        lyrTimes = LongArray(0)
+        lyrCur = -1
+        body.visibility = View.VISIBLE
         body.text = "Загружаю текст…"
         src.text = ""
+        findViewById<ScrollView>(R.id.lyrScroll).scrollTo(0, 0)
         Thread {
-            val r = Api.lyrics(t.id)
+            val r = Api.lyrics(t.id, t.durationMs / 1000)
             main.post {
                 if (gen != lyricsGen) return@post
                 val text = if (r.ok) r.json.optString("text", "") else ""
-                if (text.isNotBlank()) {
-                    body.text = text.trim()
-                    src.text = when (r.json.optString("source", "")) {
-                        "sc" -> "Источник: описание трека на SoundCloud"
-                        "ovh" -> "Источник: lyrics.ovh"
-                        else -> ""
-                    }
-                } else {
+                val synced = if (r.ok) r.json.optString("synced", "") else ""
+                val source = if (r.ok) r.json.optString("source", "") else ""
+                if (text.isBlank() && synced.isBlank()) {
+                    body.visibility = View.VISIBLE
                     body.text = "Текст не найден.\n\nДля многих треков SoundCloud текста нет в открытых базах — попробуй другой трек."
-                    src.text = ""
+                    return@post
+                }
+                var syncedShown = false
+                if (synced.isNotBlank()) {
+                    val (times, texts) = parseLrc(synced)
+                    if (times.isNotEmpty()) {
+                        syncedShown = true
+                        body.visibility = View.GONE
+                        lyrTimes = times
+                        for (i in texts.indices) {
+                            val tv = TextView(this@MainActivity).apply {
+                                this.text = texts[i]
+                                textSize = 16f
+                                setLineSpacing(dp(3).toFloat(), 1f)
+                                setTextColor(Color.parseColor("#8E93AD"))
+                                setPadding(dp(12), dp(8), dp(12), dp(8))
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { topMargin = dp(2) }
+                                setOnClickListener {
+                                    lyrTimes.getOrNull(i)?.let { ms -> Playback.seekTo(ms + 50) }
+                                }
+                            }
+                            lines.addView(tv)
+                            lyrViews.add(tv)
+                        }
+                        updateLyricsHighlight(true)
+                    }
+                }
+                if (!syncedShown) {
+                    body.visibility = View.VISIBLE
+                    body.text = if (text.isNotBlank()) text.trim() else "Текст не найден."
+                }
+                src.text = when (source) {
+                    "lrclib" -> if (syncedShown) "Источник: LRCLIB · строки синхронизированы — тапни строку, чтобы перейти" else "Источник: LRCLIB"
+                    "sc" -> "Источник: описание трека на SoundCloud"
+                    "ovh" -> "Источник: lyrics.ovh"
+                    else -> ""
                 }
             }
         }.start()
     }
 
+    /** LRC → (времена в мс, строки). */
+    private fun parseLrc(lrc: String): Pair<LongArray, List<String>> {
+        val entries = ArrayList<Pair<Long, String>>()
+        val tsRe = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
+        val tagRe = Regex("^\\[(ar|ti|al|by|offset|re|ve|length):.*]$", RegexOption.IGNORE_CASE)
+        for (raw in lrc.split("\n")) {
+            val line = raw.trim()
+            if (line.isEmpty() || tagRe.matches(line)) continue
+            val matches = tsRe.findAll(line).toList()
+            if (matches.isEmpty()) continue
+            val text = tsRe.replace(line, "").trim()
+            if (text.isEmpty()) continue
+            for (m in matches) {
+                val min = m.groupValues[1].toLongOrNull() ?: 0L
+                val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                val frac = m.groupValues[3]
+                var ms = 0L
+                if (frac.isNotEmpty()) {
+                    val f = frac.toLongOrNull() ?: 0L
+                    ms = when (frac.length) {
+                        1 -> f * 100
+                        2 -> f * 10
+                        else -> f
+                    }
+                }
+                entries.add((min * 60000L + sec * 1000L + ms) to text)
+            }
+        }
+        entries.sortBy { it.first }
+        return Pair(entries.map { it.first }.toLongArray(), entries.map { it.second })
+    }
+
+    /** Подсветка текущей строки синхронизированного текста и автопрокрутка. */
+    private fun updateLyricsHighlight(force: Boolean) {
+        if (lyricsSheet.visibility != View.VISIBLE) return
+        if (lyrTimes.isEmpty() || lyrViews.isEmpty()) return
+        val pos = Playback.position() + 250
+        var idx = -1
+        for (i in lyrTimes.indices) {
+            if (lyrTimes[i] <= pos) idx = i else break
+        }
+        if (idx == lyrCur && !force) return
+        lyrCur = idx
+        for (i in lyrViews.indices) {
+            val tv = lyrViews[i]
+            if (i == idx) {
+                tv.setTextColor(Color.WHITE)
+                tv.setTypeface(tv.typeface, Typeface.BOLD)
+                tv.setBackgroundResource(R.drawable.bg_glass)
+            } else {
+                tv.setTextColor(Color.parseColor("#8E93AD"))
+                tv.setTypeface(tv.typeface, Typeface.NORMAL)
+                tv.background = null
+            }
+        }
+        if (idx >= 0) {
+            val scroll = findViewById<ScrollView>(R.id.lyrScroll)
+            val target = lyrViews[idx]
+            scroll.post {
+                val y = (target.top - scroll.height / 3).coerceAtLeast(0)
+                scroll.smoothScrollTo(0, y)
+            }
+        }
+    }
+
     private fun closeLyrics() {
-        lyricsSheet.visibility = View.GONE
+        hideSheet(lyricsSheet)
         lyricsGen++
+        lyrTimes = LongArray(0)
+        lyrViews = mutableListOf()
+        lyrCur = -1
     }
 
     /* ---------- вспомогательное ---------- */
+
+    private fun trackRow(t: Track, i: Int, removeFromPl: Int = -1): MainAdapter.Row.TrackRow =
+        MainAdapter.Row.TrackRow(
+            t, i, removeFromPl,
+            liked = Repo.likedIds.contains(t.id),
+            cur = Repo.currentTrack?.id == t.id
+        )
+
+    /** Плавное появление полноэкранной шторки (слайд снизу + фейд). */
+    private fun showSheet(v: View) {
+        v.animate().cancel()
+        v.visibility = View.VISIBLE
+        v.alpha = 0f
+        v.translationY = dp(28).toFloat()
+        v.animate().alpha(1f).translationY(0f).setDuration(230)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun hideSheet(v: View) {
+        if (v.visibility != View.VISIBLE) return
+        v.animate().cancel()
+        v.animate().alpha(0f).translationY(dp(28).toFloat()).setDuration(170).withEndAction {
+            if (v.alpha == 0f) {
+                v.visibility = View.GONE
+                v.alpha = 1f
+                v.translationY = 0f
+            }
+        }.start()
+    }
+
+    /** Смена вкладки/экрана: лёгкий слайд-фейд списка. */
+    private fun animateListIn() {
+        list.animate().cancel()
+        list.alpha = 0.3f
+        list.translationY = dp(14).toFloat()
+        list.animate().alpha(1f).translationY(0f).setDuration(220)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    /** Отклик кнопки: лёгкое сжатие при нажатии. */
+    private fun addPressAnim(v: View) {
+        v.setOnTouchListener { view, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN ->
+                    view.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+            false
+        }
+    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 

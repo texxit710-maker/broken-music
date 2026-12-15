@@ -54,8 +54,10 @@ object CoverLoader {
             if (b != null) cache.put(url, b)
             main.post {
                 if (b != null && img.tag == url) {
+                    img.alpha = 0f
                     img.setImageBitmap(b)
                     img.visibility = View.VISIBLE
+                    img.animate().alpha(1f).setDuration(220).start()
                     fallback?.visibility = View.GONE
                 }
             }

@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 
 /** Адаптер единого списка: герой, заголовки, треки, плейлисты, кнопки, «пусто» и т.п. */
@@ -28,7 +29,13 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         data class Hero(val subtitle: String) : Row()
         data class Header(val title: String, val count: String = "") : Row()
         /** removeFromPl >= 0 — строка в просмотре плейлиста: «＋» превращается в «✕ убрать». */
-        data class TrackRow(val track: Track, val idx: Int, val removeFromPl: Int = -1) : Row()
+        data class TrackRow(
+            val track: Track,
+            val idx: Int,
+            val removeFromPl: Int = -1,
+            val liked: Boolean = false,
+            val cur: Boolean = false
+        ) : Row()
         data class PlRow(val pl: PlPlaylist, val idx: Int) : Row()
         data class ScPlRow(val pl: ScPlaylist) : Row()
         data class BackRow(val title: String) : Row()
@@ -57,10 +64,41 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
 
     private var items: List<Row> = emptyList()
 
+    /** DiffUtil: плавные анимации добавления/удаления/перемещения строк. */
     fun setItems(new: List<Row>) {
+        val old = items
+        if (old === new) return
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = new.size
+
+            override fun areItemsTheSame(o: Int, n: Int): Boolean {
+                val a = old[o]
+                val b = new[n]
+                if (a::class != b::class) return false
+                return when (a) {
+                    is Row.TrackRow -> b is Row.TrackRow && a.track.id == b.track.id && a.removeFromPl == b.removeFromPl
+                    is Row.PlRow -> b is Row.PlRow && a.pl.id == b.pl.id
+                    is Row.ScPlRow -> b is Row.ScPlRow && a.pl.id == b.pl.id
+                    is Row.Header -> b is Row.Header && a.title == b.title
+                    is Row.EmptyRow -> b is Row.EmptyRow && a.text == b.text
+                    is Row.BtnRow -> b is Row.BtnRow && a.id == b.id
+                    is Row.Hero, is Row.BackRow, is Row.MoreRow -> true
+                    else -> false
+                }
+            }
+
+            override fun areContentsTheSame(o: Int, n: Int): Boolean {
+                val a = old[o]
+                val b = new[n]
+                if (a is Row.TrackRow && b is Row.TrackRow) {
+                    return a.track == b.track && a.liked == b.liked && a.cur == b.cur
+                }
+                return a == b
+            }
+        }, true)
         items = new
-        @Suppress("NotifyDataSetChanged")
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     override fun getItemCount(): Int = items.size
@@ -168,14 +206,12 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         val dur = v.findViewById<TextView>(R.id.trackDur)
         dur.text = if (t.durationMs > 0) fmtTime(t.durationMs / 1000) else ""
 
-        val isCur = Repo.currentTrack?.id == t.id
-        v.setBackgroundResource(if (isCur) R.drawable.bg_row_cur else R.drawable.bg_row)
+        v.setBackgroundResource(if (row.cur) R.drawable.bg_row_cur else R.drawable.bg_row)
 
         CoverLoader.load(t.cover, v.findViewById(R.id.coverImg), v.findViewById(R.id.coverFallback))
 
         val like = v.findViewById<ImageView>(R.id.likeBtn)
-        val liked = Repo.likedIds.contains(t.id)
-        like.setColorFilter(if (liked) ctx.getColor(R.color.pink) else ctx.getColor(R.color.muted))
+        like.setColorFilter(if (row.liked) ctx.getColor(R.color.pink) else ctx.getColor(R.color.muted))
         like.setOnClickListener { cb.onLike(t) }
 
         val addBtn = v.findViewById<ImageView>(R.id.addBtn)

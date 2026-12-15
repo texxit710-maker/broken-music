@@ -98,8 +98,11 @@ broken-music/
   автодогрузка при скролле; поиск — автодогрузка (порог 8 строк / список не скроллится).
 - Плейлисты: создать, удалить, убрать трек («✕»), «⇄ Перемешать»; долгое нажатие на трек — меню
   (играть следующим, в конец очереди, ♥, в плейлист, текст песни).
-- Текст песни: `/api/sc/lyrics?id=` (описание SoundCloud после чистки + lyrics.ovh), шторка
-  «Aa Текст» в плеере. Прокси scTrack отфильтровывает заглушки недоступных треков.
+- Текст песни: `/api/sc/lyrics?id=&dur=` — LRCLIB (synced LRC + plain) → описание SoundCloud →
+  lyrics.ovh; шторка «Aa Текст»: синхронные строки с подсветкой текущей и автопрокруткой, тап по
+  строке — seek. Прокси scTrack отфильтровывает заглушки недоступных треков.
+- Оформление: Aurora Glass, иконка (mipmap mdpi..xxxhdpi), анимации (DiffUtil-список, шторки
+  слайд+фейд, смена вкладок, press-scale кнопок, выезд мини-плеера, фейд обложек).
 - Аккаунт: SharedPreferences (`bm`) — токен + кэш библиотеки; синхронизация /api/me, /api/library.
 - Сборка: `cd android; gradle assembleRelease` (JAVA_HOME = JDK 17+, ANDROID_HOME = C:\Android\Sdk);
   подпись — `android/keystore.properties` + `android/keystore/bm-release.jks` (вне git).
