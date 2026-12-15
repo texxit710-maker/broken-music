@@ -4,3 +4,9 @@
 *.pdb
 .vscode/
 .idea/
+
+# Local Netlify folder
+.netlify
+
+/site/node_modules
+/site/.netlify

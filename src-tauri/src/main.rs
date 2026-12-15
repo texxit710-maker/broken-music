@@ -136,6 +136,8 @@ struct ConfigView {
     vk_has_token: bool,
     vk_name: String,
     vk_uid: i64,
+    bm_has_token: bool,
+    bm_email: String,
 }
 
 #[tauri::command]
@@ -158,6 +160,135 @@ fn api_config(state: State<'_, AppState>) -> ConfigView {
         vk_has_token: !cfg.vk_token.is_empty(),
         vk_name: cfg.vk_name.clone(),
         vk_uid: cfg.vk_uid,
+        bm_has_token: !cfg.bm_token.is_empty(),
+        bm_email: cfg.bm_email.clone(),
+    }
+}
+
+/* ---------- Аккаунт Broken Music (сайт на Netlify) ---------- */
+
+const BM_API: &str = "https://broken-music-player-336.netlify.app/api";
+
+#[tauri::command]
+async fn api_bm_login(
+    state: State<'_, AppState>,
+    email: String,
+    password: String,
+) -> Result<serde_json::Value, String> {
+    let email = email.trim().to_lowercase();
+    if email.is_empty() || password.is_empty() {
+        return Ok(json!({"ok": false, "message": "Введите email и пароль"}));
+    }
+    let res = state
+        .http
+        .post(format!("{BM_API}/login"))
+        .json(&json!({"email": email, "password": password}))
+        .send()
+        .await
+        .map_err(|e| format!("нет соединения с сервером: {e}"))?;
+    let status = res.status();
+    let v: serde_json::Value = res.json().await.unwrap_or(json!({}));
+    if status.is_success() && v["ok"].as_bool() == Some(true) {
+        let token = v["token"].as_str().unwrap_or("").to_string();
+        let em = v["user"]["email"].as_str().unwrap_or(&email).to_string();
+        let name = v["user"]["name"].as_str().unwrap_or("").to_string();
+        if let Ok(mut cfg) = state.cfg.lock() {
+            cfg.bm_token = token;
+            cfg.bm_email = em.clone();
+            config::save(&cfg);
+        }
+        return Ok(json!({"ok": true, "email": em, "name": name}));
+    }
+    Ok(json!({
+        "ok": false,
+        "message": v["error"].as_str().unwrap_or("не удалось войти")
+    }))
+}
+
+#[tauri::command]
+async fn api_bm_logout(state: State<'_, AppState>) -> Result<(), String> {
+    let token = state
+        .cfg
+        .lock()
+        .map(|c| c.bm_token.clone())
+        .unwrap_or_default();
+    if !token.is_empty() {
+        let _ = state
+            .http
+            .post(format!("{BM_API}/logout"))
+            .header("Authorization", format!("Bearer {token}"))
+            .send()
+            .await;
+    }
+    if let Ok(mut cfg) = state.cfg.lock() {
+        cfg.bm_token.clear();
+        cfg.bm_email.clear();
+        config::save(&cfg);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn api_bm_me(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let token = state
+        .cfg
+        .lock()
+        .map(|c| c.bm_token.clone())
+        .unwrap_or_default();
+    if token.is_empty() {
+        return Ok(json!({"ok": false, "message": "не выполнен вход"}));
+    }
+    let res = state
+        .http
+        .get(format!("{BM_API}/me"))
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(|e| format!("нет соединения с сервером: {e}"))?;
+    let status = res.status();
+    let v: serde_json::Value = res.json().await.unwrap_or(json!({}));
+    if status.as_u16() == 401 {
+        if let Ok(mut cfg) = state.cfg.lock() {
+            cfg.bm_token.clear();
+            cfg.bm_email.clear();
+            config::save(&cfg);
+        }
+        return Ok(json!({"ok": false, "message": "сессия истекла — войдите заново"}));
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+async fn api_bm_save_library(
+    state: State<'_, AppState>,
+    library: String,
+) -> Result<serde_json::Value, String> {
+    let token = state
+        .cfg
+        .lock()
+        .map(|c| c.bm_token.clone())
+        .unwrap_or_default();
+    if token.is_empty() {
+        return Ok(json!({"ok": false, "message": "не выполнен вход"}));
+    }
+    let res = state
+        .http
+        .post(format!("{BM_API}/library"))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .body(library)
+        .send()
+        .await
+        .map_err(|e| format!("нет соединения с сервером: {e}"))?;
+    let status = res.status();
+    let v: serde_json::Value = res.json().await.unwrap_or(json!({}));
+    if status.is_success() {
+        Ok(json!({"ok": true}))
+    } else {
+        Ok(json!({
+            "ok": false,
+            "message": v["error"].as_str().unwrap_or("ошибка сохранения")
+        }))
     }
 }
 
@@ -507,19 +638,10 @@ async fn api_sc_stream(
     state: State<'_, AppState>,
     track_id: i64,
 ) -> Result<soundcloud::ScStream, String> {
-    let sc_token = state
-        .cfg
-        .lock()
-        .map(|c| c.sc_token.clone())
-        .unwrap_or_default();
-    let token_opt = if sc_token.is_empty() {
-        None
-    } else {
-        Some(sc_token)
-    };
+    // Аккаунты SoundCloud в приложении не используются — поток только гостевым доступом.
     state
         .sc
-        .stream(track_id, token_opt.as_deref())
+        .stream(track_id, None)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1222,6 +1344,10 @@ fn main() {
             api_sc_resolve,
             api_sc_set_like,
             api_sc_playlist_add,
+            api_bm_login,
+            api_bm_logout,
+            api_bm_me,
+            api_bm_save_library,
             api_likes_ids,
             api_set_like,
             api_logout,

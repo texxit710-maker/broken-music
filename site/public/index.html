@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Broken Music — аккаунт</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="bg"></div>
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l11-2v13" />
+          <circle cx="6" cy="18" r="3" fill="currentColor" stroke="none" />
+          <circle cx="17" cy="16" r="3" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <span class="name">Broken<span>Music</span></span>
+    </a>
+    <a class="btn ghost sm" href="https://github.com/texxit710-maker/broken-music/releases/latest" target="_blank" rel="noopener">Скачать приложение</a>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="kicker">твой музыкальный аккаунт</div>
+      <h1>Один аккаунт —<br /><span>вся музыка</span></h1>
+      <p>Зарегистрируйся здесь один раз — и входи с этим же email и паролем в приложение Broken Music. Лайки, плейлисты и любимые треки будут с тобой на любом компьютере.</p>
+    </section>
+
+    <section class="card auth-card" id="auth-view">
+      <div class="tabs">
+        <button class="tab active" id="tab-login" type="button">Вход</button>
+        <button class="tab" id="tab-register" type="button">Регистрация</button>
+      </div>
+
+      <form id="form-login" class="form">
+        <label>Email<input id="login-email" type="email" autocomplete="email" placeholder="you@example.com" required /></label>
+        <label>Пароль<input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" required /></label>
+        <button class="btn primary" type="submit">Войти</button>
+        <div class="msg" id="login-msg"></div>
+      </form>
+
+      <form id="form-register" class="form hidden">
+        <label>Имя<input id="reg-name" type="text" autocomplete="name" placeholder="Как тебя зовут" maxlength="60" /></label>
+        <label>Email<input id="reg-email" type="email" autocomplete="email" placeholder="you@example.com" required /></label>
+        <label>Пароль<input id="reg-password" type="password" autocomplete="new-password" placeholder="минимум 6 символов" required minlength="6" /></label>
+        <button class="btn primary" type="submit">Создать аккаунт</button>
+        <div class="msg" id="reg-msg"></div>
+      </form>
+
+      <p class="note">Регистрация нужна только здесь. В приложении Broken Music — просто войди с тем же email и паролем.</p>
+    </section>
+
+    <section class="card profile hidden" id="profile-view">
+      <div class="profile-head">
+        <div class="avatar" id="p-avatar">?</div>
+        <div>
+          <div class="p-name" id="p-name">—</div>
+          <div class="p-email" id="p-email">—</div>
+        </div>
+        <button class="btn ghost sm" id="btn-logout" type="button">Выйти</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="stat-num" id="st-likes">0</div><div class="stat-cap">лайков</div></div>
+        <div class="stat"><div class="stat-num" id="st-playlists">0</div><div class="stat-cap">плейлистов</div></div>
+      </div>
+      <div class="pl-title">Мои плейлисты</div>
+      <div class="pl-list" id="p-playlists"></div>
+      <p class="note">Войди с этим аккаунтом в приложении Broken Music — библиотека синхронизируется автоматически.</p>
+    </section>
+  </main>
+
+  <footer class="foot">Broken Music · <a href="https://github.com/texxit710-maker/broken-music" target="_blank" rel="noopener">GitHub</a></footer>
+  <script src="/app.js"></script>
+</body>
+</html>

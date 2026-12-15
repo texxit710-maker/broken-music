@@ -1,5 +1,37 @@
 # DEV-JOURNAL — Broken Music
 
+## v0.7.0 — 2026-12-15
+Статус: свой аккаунт Broken Music (сайт на Netlify), подключения Яндекс/SoundCloud/VK убраны.
+
+### Что изменилось
+- **Сайт**: https://broken-music-player-336.netlify.app (Netlify, проект broken-music-player,
+  папка `site/`): статическая страница (Aurora Glass, вход/регистрация/профиль) + функция
+  `netlify/functions/api.mjs` (Functions v2, path `/api/*`): POST /api/register (email+пароль,
+  scrypt, сессии), POST /api/login, POST /api/logout, GET /api/me (user+library),
+  POST /api/library (likes/playlists JSON ≤ 400 КБ). Хранилище — Netlify Blobs
+  (bm-users, bm-sessions, bm-lib; consistency strong). Сайт был закрыт SSO-защитой аккаунта —
+  снято PATCH `sso_login=false`. Деплой: netlify-cli 27.29 (npm -g).
+- **Приложение**: из UI убраны входы/аккаунты Яндекс Музыки, SoundCloud, VK (оверлеи не
+  показываются; hasYandex()/hasVk() = false; старые токены из config не используются;
+  SC-поток — гость). Музыка: открытый SoundCloud (чарты/поиск/стрим без входа) + локальные.
+  Аккаунт Broken Music: чип «Войти в аккаунт»/email в топбаре и «Войти/Аккаунт» в сайдбаре →
+  модалка «Аккаунт Broken Music» (email/пароль; «Зарегистрироваться на сайте» открывает сайт).
+  Rust: api_bm_login/api_bm_logout/api_bm_me/api_bm_save_library (BM_API = сайт/api),
+  config +bm_token/bm_email. Лайки (♥) и плейлисты («≡+»: создать/добавить) хранятся в S.bm
+  и сохраняются на сервер (saveLibrary, дебаунс 700 мс). «Любимое» и карточки плейлистов —
+  из аккаунта. Поиск — SoundCloud (renderScSearch/scSearchMore).
+
+### Проверено live
+- API сайта (Node-скрипт): register 200, дубль 409, login 200, неверный пароль 401, me 200,
+  save library → me2 (1 лайк, 1 плейлист), logout → me 401. GET / → 200.
+- Скриншот v0.7.0: главная, «Войти в аккаунт», меню Главная/Любимое/Поиск/Локальные файлы,
+  «Популярное сейчас» 30 треков SC, дефектов нет.
+- cargo check/build OK, node --check OK.
+
+### Не проверено вживую
+- Вход в аккаунт из приложения и синхронизация лайков/плейлистов (нужен пользователь,
+  зарегистрированный на сайте).
+
 ## v0.6.0 — 2026-12-15
 Статус: универсальный режим (без выбора сервиса) + новый вид Aurora Glass.
 

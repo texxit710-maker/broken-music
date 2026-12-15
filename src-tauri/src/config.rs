@@ -28,6 +28,10 @@ pub struct Config {
     pub vk_uid: i64,
     #[serde(default)]
     pub vk_name: String,
+    #[serde(default)]
+    pub bm_token: String,
+    #[serde(default)]
+    pub bm_email: String,
 }
 
 fn default_volume() -> f32 {
@@ -53,6 +57,8 @@ impl Default for Config {
             vk_token: String::new(),
             vk_uid: 0,
             vk_name: String::new(),
+            bm_token: String::new(),
+            bm_email: String::new(),
         }
     }
 }
