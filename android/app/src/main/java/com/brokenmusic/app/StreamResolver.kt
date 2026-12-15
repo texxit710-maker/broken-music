@@ -23,7 +23,39 @@ object StreamResolver {
     @Volatile
     private var proxyDrmUntil: Long = 0L
 
+    private class Cached(val info: StreamInfo, val at: Long)
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Cached>()
+    private const val CACHE_MS = 8 * 60 * 1000L
+
+    private fun cached(id: String): StreamInfo? {
+        val c = cache[id] ?: return null
+        if (System.currentTimeMillis() - c.at > CACHE_MS) {
+            cache.remove(id)
+            return null
+        }
+        return c.info
+    }
+
+    /** Фоновая предзагрузка ссылки (для мгновенного автоперехода/следующего трека). */
+    fun prefetch(id: String) {
+        if (id.isEmpty() || cached(id) != null) return
+        Thread {
+            try {
+                val r = resolve(id)
+                if (r != null) cache[id] = Cached(r, System.currentTimeMillis())
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
     fun resolve(id: String): StreamInfo? {
+        cached(id)?.let { return it }
+        val r = resolveUncached(id)
+        if (r != null) cache[id] = Cached(r, System.currentTimeMillis())
+        return r
+    }
+
+    private fun resolveUncached(id: String): StreamInfo? {
         val now = System.currentTimeMillis()
         // 1) облачный прокси
         if (now > proxyDrmUntil) {

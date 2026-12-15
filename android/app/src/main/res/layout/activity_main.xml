@@ -140,13 +140,30 @@
         android:layout_marginEnd="8dp"
         android:layout_marginBottom="70dp"
         android:background="@drawable/bg_mini"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="8dp"
+        android:orientation="vertical"
         android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/miniProg"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="14dp"
+            android:max="1000"
+            android:progressBackgroundTint="#22FFFFFF"
+            android:progressTint="#8B7BFF" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="8dp">
 
         <androidx.cardview.widget.CardView
             android:layout_width="42dp"
@@ -232,6 +249,7 @@
             android:padding="9dp"
             android:src="@drawable/ic_next"
             android:tint="#FFFFFF" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- нижняя навигация -->

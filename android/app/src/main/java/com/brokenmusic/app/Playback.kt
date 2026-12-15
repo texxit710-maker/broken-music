@@ -95,6 +95,9 @@ object Playback {
         notifyUi()
         Thread {
             val info = StreamResolver.resolve(t.id)
+            // заранее готовим ссылку на следующий трек — тогда переход/догрузка мгновенные
+            val nextTrack = Repo.queue.getOrNull(Repo.qi + 1)
+            if (nextTrack != null) StreamResolver.prefetch(nextTrack.id)
             main.post {
                 if (myGen != gen) return@post
                 if (current?.id != t.id) return@post

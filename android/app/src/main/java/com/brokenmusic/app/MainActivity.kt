@@ -133,6 +133,11 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         list.layoutManager = LinearLayoutManager(this)
         adapter = MainAdapter(this)
         list.adapter = adapter
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy > 0) maybeAutoLoadMore()
+            }
+        })
         qInput = findViewById(R.id.q)
         searchBar = findViewById(R.id.searchBar)
         mini = findViewById(R.id.mini)
@@ -422,7 +427,9 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                         sTracks.isEmpty() -> rows.add(MainAdapter.Row.EmptyRow("Ничего не найдено"))
                         else -> sTracks.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
                     }
-                    if (!sDone) rows.add(MainAdapter.Row.MoreRow())
+                    if (!sDone) {
+                        rows.add(MainAdapter.Row.MoreRow(if (sLoadingMore) "Загружаю ещё…" else "Показать ещё"))
+                    }
                 }
             }
             "likes" -> {
@@ -454,6 +461,21 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             }
         }
         adapter.setItems(rows)
+        // если список не заполняет экран или пользователь уже внизу — догружаем сразу
+        if (screen == "tab" && tab == "search" && sq.length >= 2 && !sDone) {
+            main.post { maybeAutoLoadMore() }
+        }
+    }
+
+    /** Автодогрузка следующей страницы поиска, когда до конца списка осталось ~8 строк. */
+    private fun maybeAutoLoadMore() {
+        if (screen != "tab" || tab != "search") return
+        if (sq.length < 2 || sDone || sLoading || sLoadingMore) return
+        val lm = list.layoutManager as? LinearLayoutManager ?: return
+        val total = adapter.itemCount
+        if (total == 0) return
+        val last = lm.findLastVisibleItemPosition()
+        if (last >= total - 8 || !list.canScrollVertically(1)) searchMore()
     }
 
     private fun activeList(): List<Track> = when {
@@ -541,13 +563,22 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         sDone = true
         renderContent()
         Thread {
-            val tr = Api.search(text, 0)
+            // треки и плейлисты — параллельно, чтобы выдача пришла быстрее
+            val trRef = java.util.concurrent.atomic.AtomicReference<Api.Res?>(null)
+            val th = Thread { trRef.set(Api.search(text, 0)) }
+            th.start()
             val pl = Api.searchPlaylists(text, 0)
+            try {
+                th.join()
+            } catch (e: Exception) {
+            }
+            val tr = trRef.get()
             main.post {
                 if (sq != text) return@post
                 sLoading = false
+                sLoadingMore = false
                 sTracks.clear()
-                sTracks.addAll(if (tr.ok) parseTracks(tr.json.optJSONArray("tracks")) else mutableListOf())
+                sTracks.addAll(if (tr != null && tr.ok) parseTracks(tr.json.optJSONArray("tracks")) else mutableListOf())
                 sPlaylists.clear()
                 sPlaylists.addAll(if (pl.ok) parseScPlaylists(pl.json.optJSONArray("playlists")) else mutableListOf())
                 sOffset = sTracks.size
@@ -672,18 +703,16 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     }
 
     private fun updateSeekUi() {
-        if (playerSheet.visibility != View.VISIBLE) return
         val t = Playback.current ?: return
         val dur = Playback.duration()
         val pos = Playback.position()
+        val frac = if (dur > 0) ((pos.toFloat() / dur.toFloat()) * 1000).toInt().coerceIn(0, 1000) else 0
+        findViewById<android.widget.ProgressBar>(R.id.miniProg).progress = frac
+        if (playerSheet.visibility != View.VISIBLE) return
         findViewById<TextView>(R.id.plCur).text = fmtTime(pos / 1000)
         findViewById<TextView>(R.id.plDur).text =
             if (dur > 0) fmtTime(dur / 1000) else fmtTime(t.durationMs / 1000)
-        if (!seekDragging) {
-            plSeek.progress = if (dur > 0) {
-                ((pos.toFloat() / dur.toFloat()) * 1000).toInt().coerceIn(0, 1000)
-            } else 0
-        }
+        if (!seekDragging) plSeek.progress = frac
     }
 
     /* ---------- аккаунт ---------- */
