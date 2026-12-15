@@ -137,14 +137,17 @@ object StreamResolver {
                 val o = tr.optJSONObject(i) ?: continue
                 items.add(o)
             }
+            val want96 = Repo.audioQuality == "96"
             items.sortBy { o ->
                 val proto = o.optJSONObject("format")?.optString("protocol", "") ?: ""
                 val preset = o.optString("preset", "")
                 when {
-                    proto == "hls" && preset.contains("aac_160") -> 0
-                    proto == "hls" -> 1
-                    proto == "progressive" -> 2
-                    else -> 3
+                    proto == "hls" && preset.contains(if (want96) "aac_96" else "aac_160") -> 0
+                    proto == "hls" && preset.contains("aac_160") -> 1
+                    proto == "hls" && preset.contains("aac_96") -> 2
+                    proto == "hls" -> 3
+                    proto == "progressive" -> 4
+                    else -> 5
                 }
             }
             var preview: StreamInfo? = null

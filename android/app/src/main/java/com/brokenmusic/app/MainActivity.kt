@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         const val BTN_SHUFFLE_LIKES = 4
         const val BTN_SHUFFLE_PL = 5
         const val BTN_OFFLINE = 6
+        const val BTN_CLEAR_HIST = 7
         private const val PAGE = 30
         private const val CHARTS_MAX = 300
     }
@@ -70,6 +71,9 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private lateinit var accSheet: View
     private lateinit var plpickSheet: View
     private lateinit var lyricsSheet: View
+    private lateinit var queueSheet: View
+    private var accRegisterMode = false
+    private var sleepAt = 0L
     private var lyricsGen = 0
     private var lyrTimes: LongArray = LongArray(0)
     private var lyrViews: MutableList<TextView> = mutableListOf()
@@ -126,6 +130,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
     private val seekRunnable = object : Runnable {
         override fun run() {
             updateSeekUi()
+            checkSleepTimer()
             main.postDelayed(this, 500)
         }
     }
@@ -175,6 +180,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         accSheet = findViewById(R.id.accSheet)
         plpickSheet = findViewById(R.id.plpickSheet)
         lyricsSheet = findViewById(R.id.lyricsSheet)
+        queueSheet = findViewById(R.id.queueSheet)
         accBtn = findViewById(R.id.accBtn)
         plSeek = findViewById(R.id.plSeek)
         accBody = findViewById(R.id.accBody)
@@ -228,6 +234,15 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         findViewById<View>(R.id.plAdd).setOnClickListener { Playback.current?.let { onAdd(it) } }
 
         findViewById<View>(R.id.lyrClose).setOnClickListener { closeLyrics() }
+        findViewById<View>(R.id.plQueue).setOnClickListener { openQueue() }
+        findViewById<View>(R.id.plTimer).setOnClickListener { openSleepDialog() }
+        findViewById<View>(R.id.plEq).setOnClickListener { openEqualizer() }
+        findViewById<View>(R.id.qClose).setOnClickListener { closeQueue() }
+        findViewById<View>(R.id.qClear).setOnClickListener {
+            Playback.clearQueueKeepCurrent()
+            renderQueue()
+            toast("Очередь очищена")
+        }
         findViewById<View>(R.id.accClose).setOnClickListener { closeAccount() }
         findViewById<View>(R.id.plpickClose).setOnClickListener { closePlPick() }
         findViewById<View>(R.id.newPlBtn).setOnClickListener { createPlaylistFromSheet() }
@@ -282,6 +297,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    queueSheet.visibility == View.VISIBLE -> closeQueue()
                     lyricsSheet.visibility == View.VISIBLE -> closeLyrics()
                     playerSheet.visibility == View.VISIBLE -> hidePlayer()
                     accSheet.visibility == View.VISIBLE -> closeAccount()
@@ -385,6 +401,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                 if (t != null) openLyrics(t) else closeLyrics()
             }
         }
+        if (queueSheet.visibility == View.VISIBLE) renderQueue()
         updatePlayerUi()
     }
 
@@ -503,6 +520,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             "search" -> {
                 if (sq.length < 2) {
                     rows.add(MainAdapter.Row.EmptyRow("Введи название трека или исполнителя."))
+                    val hist = Repo.searchHistory
+                    if (hist.isNotEmpty()) {
+                        rows.add(MainAdapter.Row.Header("Недавние запросы"))
+                        hist.forEach { rows.add(MainAdapter.Row.HistRow(it)) }
+                        rows.add(MainAdapter.Row.BtnRow("Очистить историю", MainAdapter.STYLE_GHOST, BTN_CLEAR_HIST))
+                    }
                 } else {
                     if (sPlaylists.isNotEmpty()) {
                         rows.add(MainAdapter.Row.Header("Плейлисты"))
@@ -663,7 +686,16 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             BTN_SHUFFLE_LIKES -> shufflePlay(Repo.likes)
             BTN_SHUFFLE_PL -> shufflePlay(Repo.playlists.getOrNull(plIdx)?.tracks ?: emptyList())
             BTN_OFFLINE -> startCaching()
+            BTN_CLEAR_HIST -> {
+                Repo.clearSearchHistory()
+                toast("История поиска очищена")
+            }
         }
+    }
+
+    override fun onHistory(q: String) {
+        qInput.setText(q)
+        qInput.setSelection(qInput.text.length)
     }
 
     private fun offlineBtnText(likes: List<Track>): String {
@@ -716,6 +748,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             if (Repo.likedIds.contains(track.id)) "♥  Убрать из избранного" else "♥  В избранное",
             "＋  В плейлист",
             "Aa  Текст песни",
+            "⬇  Скачать для офлайна",
             "⊘  Не показывать трек"
         )
         AlertDialog.Builder(this)
@@ -728,6 +761,14 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     3 -> onAdd(track)
                     4 -> openLyrics(track)
                     5 -> {
+                        if (OfflineCache.isCached(track.id)) {
+                            toast("Уже скачан для офлайна")
+                        } else {
+                            OfflineCache.cacheOne(track)
+                            toast("Скачиваю: ${track.title.take(30)}")
+                        }
+                    }
+                    6 -> {
                         Repo.hideTrack(track.id)
                         toast("Трек больше не будет показываться")
                     }
@@ -1094,11 +1135,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                 })
             }
         } else {
+            val isReg = accRegisterMode
             accBody.addView(label("Email"))
             val email = input("you@example.com", false)
             accBody.addView(email)
             accBody.addView(label("Пароль"))
-            val pass = input("••••••••", true)
+            val pass = input(if (isReg) "минимум 6 символов" else "••••••••", true)
             accBody.addView(pass)
 
             val msg = TextView(this).apply {
@@ -1108,44 +1150,110 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(8) }
             }
-            val loginBtn = button("Войти", R.drawable.bg_btn_primary, top = 12)
-            loginBtn.setOnClickListener {
+            val actionBtn = button(if (isReg) "Зарегистрироваться" else "Войти", R.drawable.bg_btn_primary, top = 12)
+            actionBtn.setOnClickListener {
                 val e = email.text.toString().trim()
                 val p = pass.text.toString()
                 if (e.isEmpty() || p.isEmpty()) {
                     msg.text = "Введите email и пароль"
                     return@setOnClickListener
                 }
-                loginBtn.isEnabled = false
-                loginBtn.text = "Вход…"
+                if (isReg && p.length < 6) {
+                    msg.text = "Пароль — минимум 6 символов"
+                    return@setOnClickListener
+                }
+                actionBtn.isEnabled = false
+                actionBtn.text = if (isReg) "Создаю…" else "Вход…"
                 msg.text = ""
                 hideKeyboard()
-                Repo.login(e, p) { ok, err ->
+                val done: (Boolean, String) -> Unit = { ok, err ->
                     if (ok) {
+                        accRegisterMode = false
                         closeAccount()
-                        toast("Вход выполнен")
+                        toast(if (isReg) "Аккаунт создан" else "Вход выполнен")
                     } else {
-                        loginBtn.isEnabled = true
-                        loginBtn.text = "Войти"
-                        msg.text = err.ifEmpty { "Не удалось войти" }
+                        actionBtn.isEnabled = true
+                        actionBtn.text = if (isReg) "Зарегистрироваться" else "Войти"
+                        msg.text = err.ifEmpty { "Не удалось" }
                     }
                 }
+                if (isReg) Repo.register(e, p, done) else Repo.login(e, p, done)
             }
-            accBody.addView(loginBtn)
+            accBody.addView(actionBtn)
             accBody.addView(msg)
-            accBody.addView(button("Регистрация на сайте", R.drawable.bg_btn_ghost, top = 10).apply {
-                setOnClickListener { openUrl(SITE_URL) }
-            })
+
             accBody.addView(TextView(this).apply {
-                text = "Регистрация — только на сайте. Здесь просто войди с тем же email и паролем."
+                text = if (isReg) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться"
+                textSize = 13.5f
+                setTextColor(getColor(R.color.accent2))
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(14), 0, dp(4))
+                setOnClickListener {
+                    accRegisterMode = !accRegisterMode
+                    renderAcc()
+                }
+            })
+            if (!isReg) {
+                accBody.addView(button("Личный кабинет на сайте", R.drawable.bg_btn_ghost, top = 10).apply {
+                    setOnClickListener { openUrl(SITE_URL) }
+                })
+            }
+        }
+
+        // --- качество звука ---
+        accBody.addView(label("Качество звука"))
+        val qrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val qualities = listOf("auto" to "Авто", "160" to "160 кбит", "96" to "96 кбит")
+        for ((qv, title) in qualities) {
+            val active = Repo.audioQuality == qv
+            val chip = TextView(this).apply {
+                text = title
+                textSize = 12.5f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(if (active) Color.WHITE else Color.parseColor("#9AA0B8"))
+                setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_ghost)
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (qv != "auto") marginStart = dp(8)
+                }
+                setOnClickListener {
+                    Repo.setQuality(qv)
+                    renderAcc()
+                }
+            }
+            qrow.addView(chip)
+        }
+        accBody.addView(qrow)
+
+        // --- офлайн-кэш ---
+        val sz = OfflineCache.totalBytes()
+        accBody.addView(label(if (sz > 0) "Офлайн-кэш: ${fmtSize(sz)}" else "Офлайн-кэш"))
+        if (sz > 0) {
+            accBody.addView(button("Очистить кэш", R.drawable.bg_btn_ghost, top = 2).apply {
+                setOnClickListener {
+                    OfflineCache.clearAll()
+                    renderAcc()
+                    toast("Кэш очищен")
+                }
+            })
+        } else {
+            accBody.addView(TextView(this).apply {
+                text = "Скачивай треки: «Любимое» → «Сохранить для офлайна» или долгое нажатие на трек → «Скачать для офлайна»."
                 textSize = 12f
                 setTextColor(getColor(R.color.muted))
                 setLineSpacing(dp(2).toFloat(), 1f)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(14) }
+                )
             })
         }
+    }
+
+    private fun fmtSize(b: Long): String {
+        if (b < 1048576L) return "${b / 1024} КБ"
+        return String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0)
     }
 
     private fun statBox(num: String, cap: String, marginStart: Int): View {
@@ -1425,6 +1533,285 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         lyrTimes = LongArray(0)
         lyrViews = mutableListOf()
         lyrCur = -1
+    }
+
+    /* ---------- очередь ---------- */
+
+    private fun openQueue() {
+        renderQueue()
+        showSheet(queueSheet)
+    }
+
+    private fun closeQueue() {
+        hideSheet(queueSheet)
+    }
+
+    private fun renderQueue() {
+        val box = findViewById<LinearLayout>(R.id.qList)
+        box.removeAllViews()
+        findViewById<TextView>(R.id.qCount).text = pluralTracks(Repo.queue.size)
+        if (Repo.queue.isEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "Очередь пуста"
+                textSize = 13.5f
+                setTextColor(getColor(R.color.muted))
+                setPadding(dp(10), dp(20), dp(10), dp(10))
+            })
+            return
+        }
+        Repo.queue.forEachIndexed { i, t ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(7), dp(4), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+                setBackgroundResource(if (i == Repo.qi) R.drawable.bg_glass else R.drawable.bg_row)
+            }
+            row.addView(TextView(this).apply {
+                text = (i + 1).toString()
+                textSize = 12f
+                setTextColor(getColor(R.color.muted2))
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            val cf = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                setBackgroundResource(R.drawable.bg_cover)
+            }
+            val fb = TextView(this).apply {
+                text = "♪"
+                textSize = 15f
+                setTextColor(Color.parseColor("#80FFFFFF"))
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+                )
+            }
+            val img = ImageView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                visibility = View.GONE
+            }
+            cf.addView(fb)
+            cf.addView(img)
+            CoverLoader.load(t.cover, img, fb)
+            row.addView(cf)
+
+            val txt = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(10)
+                }
+            }
+            txt.addView(TextView(this).apply {
+                text = t.title.ifEmpty { "Без названия" }
+                textSize = 13.5f
+                setTextColor(if (i == Repo.qi) Color.WHITE else Color.parseColor("#F4F5FB"))
+                setTypeface(typeface, Typeface.BOLD)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            txt.addView(TextView(this).apply {
+                text = t.artist
+                textSize = 11.5f
+                setTextColor(getColor(R.color.muted))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(txt)
+
+            if (i != Repo.qi) {
+                val rm = ImageView(this).apply {
+                    setImageResource(R.drawable.ic_close)
+                    setColorFilter(getColor(R.color.muted))
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                    contentDescription = "Убрать из очереди"
+                    setOnClickListener {
+                        Playback.removeFromQueue(i)
+                        renderQueue()
+                    }
+                }
+                row.addView(rm)
+            }
+            row.setOnClickListener {
+                val copy = ArrayList(Repo.queue)
+                Playback.playAt(copy, i)
+                renderQueue()
+            }
+            box.addView(row)
+        }
+    }
+
+    /* ---------- таймер сна ---------- */
+
+    private fun checkSleepTimer() {
+        if (sleepAt > 0 && System.currentTimeMillis() >= sleepAt) {
+            sleepAt = 0
+            if (Playback.wantsPlay) Playback.toggle()
+            toast("Таймер сна: пауза")
+        }
+    }
+
+    private fun openSleepDialog() {
+        val items = arrayOf("Выключить", "5 минут", "15 минут", "30 минут", "60 минут", "После текущего трека")
+        AlertDialog.Builder(this)
+            .setTitle("Таймер сна")
+            .setItems(items) { _, w ->
+                sleepAt = 0
+                Playback.stopAtEnd = false
+                when (w) {
+                    1 -> sleepAt = System.currentTimeMillis() + 5 * 60_000L
+                    2 -> sleepAt = System.currentTimeMillis() + 15 * 60_000L
+                    3 -> sleepAt = System.currentTimeMillis() + 30 * 60_000L
+                    4 -> sleepAt = System.currentTimeMillis() + 60 * 60_000L
+                    5 -> Playback.stopAtEnd = true
+                }
+                when {
+                    sleepAt > 0 -> toast("Таймер сна: ${items[w]}")
+                    w == 5 -> toast("Остановлю после текущего трека")
+                    else -> toast("Таймер сна выключен")
+                }
+            }
+            .show()
+    }
+
+    /* ---------- эквалайзер ---------- */
+
+    private fun openEqualizer() {
+        val sessionId = Playback.svc?.player?.audioSessionId ?: 0
+        val e = AudioFx.ensure(sessionId)
+        if (e == null) {
+            toast("Включи трек — и откроется эквалайзер")
+            return
+        }
+        val n = e.numberOfBands.toInt()
+        val range = e.bandLevelRange
+        val min = range[0].toInt()
+        val max = range[1].toInt()
+        val sc = ScrollView(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        sc.addView(root)
+
+        val cb = android.widget.CheckBox(this).apply {
+            text = "Включён"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            isChecked = Repo.eqEnabled
+            setOnCheckedChangeListener { _, checked -> AudioFx.setEnabled(checked) }
+        }
+        root.addView(cb)
+
+        val presetCount = e.numberOfPresets.toInt()
+        val presets = (0 until presetCount).map { e.getPresetName(it.toShort()) }
+        val spinner = android.widget.Spinner(this)
+        spinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, presets)
+        root.addView(spinner)
+
+        val bars = ArrayList<SeekBar>()
+        val valViews = ArrayList<TextView>()
+        for (i in 0 until n) {
+            val freqHz = e.getCenterFreq(i.toShort()) / 1000
+            val freqLabel = if (freqHz >= 1000) "${freqHz / 1000} кГц" else "$freqHz Гц"
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+            }
+            head.addView(TextView(this).apply {
+                text = freqLabel
+                textSize = 12.5f
+                setTextColor(getColor(R.color.muted))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            val vt = TextView(this).apply {
+                text = dbText(e.getBandLevel(i.toShort()).toInt())
+                textSize = 12.5f
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+            }
+            head.addView(vt)
+            val sb = SeekBar(this).apply {
+                this.max = (max - min).coerceAtLeast(1)
+                progress = e.getBandLevel(i.toShort()).toInt() - min
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            val level = (p + min).toShort()
+                            try {
+                                e.setBandLevel(i.toShort(), level)
+                            } catch (ex: Exception) {
+                            }
+                            vt.text = dbText(level.toInt())
+                            AudioFx.saveCurrent()
+                            if (!Repo.eqEnabled && !cb.isChecked) cb.isChecked = true
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            bars.add(sb)
+            valViews.add(vt)
+            root.addView(head)
+            root.addView(sb)
+        }
+
+        fun syncBars() {
+            for (i in 0 until n) {
+                val lvl = e.getBandLevel(i.toShort()).toInt()
+                bars[i].progress = (lvl - min).coerceIn(0, max - min)
+                valViews[i].text = dbText(lvl)
+            }
+        }
+        var spinnerFirst = true
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (spinnerFirst) {
+                    spinnerFirst = false
+                    return
+                }
+                try {
+                    e.usePreset(position.toShort())
+                } catch (ex: Exception) {
+                }
+                AudioFx.saveCurrent()
+                syncBars()
+                if (!cb.isChecked) cb.isChecked = true
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Эквалайзер")
+            .setView(sc)
+            .setPositiveButton("Готово", null)
+            .setNeutralButton("Сброс") { _, _ ->
+                try {
+                    val zero = 0.coerceIn(min, max)
+                    for (i in 0 until n) e.setBandLevel(i.toShort(), zero.toShort())
+                } catch (ex: Exception) {
+                }
+                AudioFx.saveCurrent()
+                syncBars()
+            }
+            .show()
+    }
+
+    private fun dbText(level: Int): String {
+        val db = level / 100f
+        val s = if (db == db.toInt().toFloat()) db.toInt().toString()
+        else String.format(java.util.Locale.US, "%.1f", db)
+        return (if (db > 0) "+$s" else s) + " дБ"
     }
 
     /* ---------- вспомогательное ---------- */

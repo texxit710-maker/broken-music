@@ -88,17 +88,33 @@ object OfflineCache {
 
     fun cachedCount(ids: Collection<String>): Int = ids.count { isCached(it) }
 
-    /** Скачать все переданные треки, которых ещё нет в кэше (в фоне, по одному). */
-    fun cacheAll(tracks: List<Track>) {
-        if (running) return
-        val todo = tracks.filter { it.id.isNotEmpty() && it.id !in Repo.hiddenIds && !isCached(it.id) }
-        if (todo.isEmpty()) return
+    private val pending = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private val pendingTracks = ConcurrentHashMap<String, Track>()
+
+    /** Поставить треки в очередь на скачивание (фоновый воркер, по одному). */
+    fun enqueue(tracks: List<Track>) {
+        var added = false
+        for (t in tracks) {
+            if (t.id.isEmpty() || t.id in Repo.hiddenIds) continue
+            if (isCached(t.id) || busy.containsKey(t.id)) continue
+            if (pendingTracks.putIfAbsent(t.id, t) == null) {
+                pending.add(t.id)
+                added = true
+            }
+        }
+        if (added && !running) startWorker()
+    }
+
+    private fun startWorker() {
         running = true
         notifyChanged()
         io.execute {
             try {
-                for (t in todo) {
-                    busy[t.id] = true
+                while (true) {
+                    val id = pending.poll() ?: break
+                    val t = pendingTracks.remove(id) ?: continue
+                    if (isCached(id)) continue
+                    busy[id] = true
                     currentTitle = t.title
                     notifyChanged()
                     val ok = try {
@@ -106,8 +122,8 @@ object OfflineCache {
                     } catch (e: Exception) {
                         false
                     }
-                    busy.remove(t.id)
-                    if (ok) ready[t.id] = true
+                    busy.remove(id)
+                    if (ok) ready[id] = true
                     notifyChanged()
                 }
             } finally {
@@ -116,6 +132,39 @@ object OfflineCache {
                 notifyChanged()
             }
         }
+    }
+
+    fun cacheAll(tracks: List<Track>) = enqueue(tracks)
+
+    fun cacheOne(track: Track) = enqueue(listOf(track))
+
+    /** Занятость диска офлайн-кэшем. */
+    fun totalBytes(): Long {
+        val d = dir ?: return 0L
+        var sum = 0L
+        try {
+            d.listFiles()?.forEach { if (it.isFile) sum += it.length() }
+        } catch (e: Exception) {
+        }
+        return sum
+    }
+
+    /** Удалить весь офлайн-кэш. */
+    fun clearAll() {
+        val d = dir ?: return
+        pending.clear()
+        pendingTracks.clear()
+        try {
+            d.listFiles()?.forEach {
+                try {
+                    it.delete()
+                } catch (e: Exception) {
+                }
+            }
+        } catch (e: Exception) {
+        }
+        ready.clear()
+        notifyChanged()
     }
 
     private fun downloadTrack(t: Track): Boolean {

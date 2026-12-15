@@ -42,6 +42,39 @@
             android:textStyle="bold" />
 
         <ImageView
+            android:id="@+id/plQueue"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_circle"
+            android:contentDescription="Очередь"
+            android:padding="8dp"
+            android:src="@drawable/ic_queue"
+            android:tint="#DFE2F2" />
+
+        <ImageView
+            android:id="@+id/plTimer"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_circle"
+            android:contentDescription="Таймер сна"
+            android:padding="8dp"
+            android:src="@drawable/ic_timer"
+            android:tint="#DFE2F2" />
+
+        <ImageView
+            android:id="@+id/plEq"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_circle"
+            android:contentDescription="Эквалайзер"
+            android:padding="8dp"
+            android:src="@drawable/ic_eq"
+            android:tint="#DFE2F2" />
+
+        <ImageView
             android:id="@+id/plAcc"
             android:layout_width="36dp"
             android:layout_height="36dp"

@@ -76,6 +76,9 @@ object Api {
     fun login(email: String, password: String): Res =
         req("POST", "/login", JSONObject().put("email", email).put("password", password))
 
+    fun register(email: String, password: String): Res =
+        req("POST", "/register", JSONObject().put("email", email).put("password", password))
+
     fun logout(token: String): Res = req("POST", "/logout", JSONObject(), token)
     fun me(token: String): Res = req("GET", "/me", null, token)
 

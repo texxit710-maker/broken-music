@@ -49,6 +49,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 Playback.notifyUi()
+                BmWidget.updateAll(this@PlaybackService)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -57,6 +58,11 @@ class PlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 Playback.notifyUi()
+                BmWidget.updateAll(this@PlaybackService)
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                AudioFx.attach(audioSessionId)
             }
         })
 
@@ -111,6 +117,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Playback.detach(this)
+        AudioFx.release()
         session?.run {
             player.release()
             release()

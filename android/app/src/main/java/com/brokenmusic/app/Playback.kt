@@ -26,6 +26,10 @@ object Playback {
     private var gen = 0
     var toastFn: ((String) -> Unit)? = null
 
+    /** Таймер сна «после текущего трека». */
+    @Volatile
+    var stopAtEnd: Boolean = false
+
     val current: Track? get() = Repo.currentTrack
     val wantsPlay: Boolean get() = svc?.player?.playWhenReady == true
     val isBuffering: Boolean get() = svc?.player?.playbackState == Player.STATE_BUFFERING
@@ -184,6 +188,14 @@ object Playback {
     fun next(auto: Boolean = false) {
         val q = Repo.queue
         if (q.isEmpty()) return
+        if (auto && stopAtEnd) {
+            stopAtEnd = false
+            gen++
+            svc?.player?.pause()
+            toast("Таймер сна: стоп")
+            notifyUi()
+            return
+        }
         if (auto && Repo.repeat == 2) {
             playCurrent()
             return
@@ -227,6 +239,29 @@ object Playback {
 
     fun seekTo(ms: Long) {
         svc?.player?.seekTo(ms.coerceAtLeast(0L))
+    }
+
+    /** Убрать трек из очереди (текущий не трогаем). */
+    fun removeFromQueue(idx: Int): Boolean {
+        if (idx !in Repo.queue.indices) return false
+        if (idx == Repo.qi) return false
+        Repo.queue.removeAt(idx)
+        if (idx < Repo.qi) Repo.qi -= 1
+        notifyUi()
+        return true
+    }
+
+    /** Очистить очередь, оставив только текущий трек. */
+    fun clearQueueKeepCurrent() {
+        val cur = current
+        Repo.queue.clear()
+        if (cur != null) {
+            Repo.queue.add(cur)
+            Repo.qi = 0
+        } else {
+            Repo.qi = -1
+        }
+        notifyUi()
     }
 
     /** Поставить трек сразу после текущего. */

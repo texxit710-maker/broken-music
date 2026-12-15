@@ -23,6 +23,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         fun onMore()
         fun onHeroPlay(playMy: Boolean)
         fun onBtn(id: Int)
+        fun onHistory(q: String)
     }
 
     sealed class Row {
@@ -48,6 +49,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         data class MoreRow(val text: String = "Показать ещё") : Row()
         data class EmptyRow(val text: String) : Row()
         data class BtnRow(val text: String, val style: Int, val id: Int) : Row()
+        data class HistRow(val text: String) : Row()
     }
 
     companion object {
@@ -60,6 +62,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         const val T_MORE = 6
         const val T_EMPTY = 7
         const val T_BTN = 8
+        const val T_HIST = 9
 
         const val STYLE_PRIMARY = 1
         const val STYLE_GHOST = 2
@@ -87,6 +90,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
                     is Row.PlRow -> b is Row.PlRow && a.pl.id == b.pl.id
                     is Row.ScPlRow -> b is Row.ScPlRow && a.pl.id == b.pl.id
                     is Row.Header -> b is Row.Header && a.title == b.title
+                    is Row.HistRow -> b is Row.HistRow && a.text == b.text
                     is Row.EmptyRow -> b is Row.EmptyRow && a.text == b.text
                     is Row.BtnRow -> b is Row.BtnRow && a.id == b.id
                     is Row.Hero, is Row.BackRow, is Row.MoreRow -> true
@@ -119,6 +123,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         is Row.MoreRow -> T_MORE
         is Row.EmptyRow -> T_EMPTY
         is Row.BtnRow -> T_BTN
+        is Row.HistRow -> T_HIST
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -132,6 +137,7 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
             T_BACK -> R.layout.item_back
             T_MORE -> R.layout.item_more
             T_EMPTY -> R.layout.item_empty
+            T_HIST -> R.layout.item_history
             else -> R.layout.item_button
         }
         return Holder(inf.inflate(layout, parent, false))
@@ -184,6 +190,10 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
             }
             is Row.EmptyRow -> {
                 v.findViewById<TextView>(R.id.emptyText).text = row.text
+            }
+            is Row.HistRow -> {
+                v.findViewById<TextView>(R.id.histText).text = row.text
+                v.setOnClickListener { cb.onHistory(row.text) }
             }
             is Row.BtnRow -> {
                 val b = v.findViewById<TextView>(R.id.btnText)

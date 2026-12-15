@@ -30,6 +30,14 @@ object Repo {
     var lastQuery: String = ""
     var lastQueryTop: Track? = null
 
+    /** История поисковых запросов (подсказки в поиске). */
+    val searchHistory = mutableListOf<String>()
+
+    /** Настройки звука. */
+    var audioQuality: String = "auto" // auto | 160 | 96
+    var eqEnabled: Boolean = false
+    var eqBands: IntArray = IntArray(0)
+
     /** Очередь воспроизведения и текущий индекс. */
     val queue = mutableListOf<Track>()
     var qi: Int = -1
@@ -80,8 +88,44 @@ object Repo {
                 } catch (e: Exception) {
                 }
             }
+            val sh = p.getString("search_history", "")
+            if (!sh.isNullOrEmpty()) {
+                val a = JSONArray(sh)
+                for (i in 0 until a.length()) {
+                    val s = a.optString(i)
+                    if (s.isNotEmpty()) searchHistory.add(s)
+                }
+            }
+            audioQuality = p.getString("audio_quality", "auto") ?: "auto"
+            eqEnabled = p.getBoolean("eq_enabled", false)
+            val eb = p.getString("eq_bands", "")
+            if (!eb.isNullOrEmpty()) {
+                eqBands = eb.split(",").mapNotNull { it.trim().toIntOrNull() }.toIntArray()
+            }
         } catch (e: Exception) {
         }
+    }
+
+    fun setQuality(q: String) {
+        audioQuality = q
+        prefs?.edit()?.putString("audio_quality", q)?.apply()
+        notifyChanged()
+    }
+
+    fun updateEqEnabled(on: Boolean) {
+        eqEnabled = on
+        prefs?.edit()?.putBoolean("eq_enabled", on)?.apply()
+    }
+
+    fun updateEqBands(arr: IntArray) {
+        eqBands = arr
+        prefs?.edit()?.putString("eq_bands", arr.joinToString(","))?.apply()
+    }
+
+    fun clearSearchHistory() {
+        searchHistory.clear()
+        prefs?.edit()?.putString("search_history", "[]")?.apply()
+        notifyChanged()
     }
 
     private fun saveHidden() {
@@ -117,10 +161,34 @@ object Repo {
     fun setLastSearch(q: String, top: Track?) {
         lastQuery = q
         lastQueryTop = top
+        val qq = q.trim()
+        if (qq.length >= 2) {
+            searchHistory.removeAll { it.equals(qq, ignoreCase = true) }
+            searchHistory.add(0, qq)
+            while (searchHistory.size > 12) searchHistory.removeAt(searchHistory.size - 1)
+        }
+        val ha = JSONArray()
+        searchHistory.forEach { ha.put(it) }
         prefs?.edit()
             ?.putString("last_query", q)
             ?.putString("last_query_top", top?.toJson()?.toString() ?: "")
+            ?.putString("search_history", ha.toString())
             ?.apply()
+    }
+
+    fun register(email: String, password: String, onDone: (Boolean, String) -> Unit) {
+        Thread {
+            val r = Api.register(email, password)
+            main.post {
+                if (r.ok) {
+                    token = r.json.optString("token", "")
+                    prefs?.edit()?.putString("token", token)?.apply()
+                    loadMe { ok -> onDone(ok, if (ok) "" else "Не удалось загрузить профиль") }
+                } else {
+                    onDone(false, r.error.ifEmpty { "Не удалось зарегистрироваться" })
+                }
+            }
+        }.start()
     }
 
     val loggedIn: Boolean get() = token.isNotEmpty()
