@@ -1,6 +1,6 @@
 [package]
 name = "broken-music"
-version = "0.5.1"
+version = "0.6.0"
 description = "Broken Music РІР‚вЂќ Р С—Р В»Р ВµР ВµРЎР‚ Р Р‡Р Р…Р Т‘Р ВµР С”РЎРѓ Р СљРЎС“Р В·РЎвЂ№Р С”Р С‘ Р Р…Р В° Rust"
 edition = "2021"
 

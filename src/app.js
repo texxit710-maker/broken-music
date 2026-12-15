@@ -111,9 +111,20 @@ function isUrlTrack(t) {
   return !!(t && (t.sc || t.vk));
 }
 
-function activeLogin() {
-  if (isVk()) return S.cfg.vk_name || "";
-  return isYandex() ? S.cfg.login || "" : S.cfg.sc_login || "";
+function hasYandex() {
+  return !!S.cfg.has_token;
+}
+
+function hasVk() {
+  return !!S.cfg.vk_has_token;
+}
+
+function connectedCount() {
+  return (
+    (S.cfg.has_token ? 1 : 0) +
+    (S.cfg.sc_has_token ? 1 : 0) +
+    (S.cfg.vk_has_token ? 1 : 0)
+  );
 }
 
 function markSc(list) {
@@ -184,11 +195,9 @@ function setVolPct(pct, save) {
 }
 
 function applyTheme() {
-  document.body.classList.toggle("theme-sc", isSc());
-  document.body.classList.toggle("theme-vk", isVk());
-  const key = isYandex() ? "yandex" : isSc() ? "sc" : "vk";
+  document.body.classList.remove("theme-sc", "theme-vk");
   document.querySelectorAll(".bg").forEach((el) => {
-    el.classList.toggle("active", el.classList.contains("bg-" + key));
+    el.classList.toggle("active", el.classList.contains("bg-yandex"));
   });
 }
 
@@ -200,139 +209,80 @@ function isLiked(t) {
 
 function pushMiniState() {
   const cur = S.queue[S.qi];
+  const prov = cur ? (cur.vk ? "vk" : cur.sc ? "sc" : "yandex") : "yandex";
   invoke("api_mini_update", {
     title: cur ? cur.title || "" : "",
     artist: cur ? cur.artist || "" : "",
     cover: cur ? cur.cover || "" : "",
     playing: !!S.playing,
-    provider: S.provider,
+    provider: prov,
     active: !!cur,
   }).catch(() => {});
 }
 
 function updateProviderUI() {
-  const sel = $("#prov-select");
-  if (sel) sel.value = S.provider;
-  $("#nav-wave").classList.toggle("hidden", !isYandex());
+  const wave = $("#nav-wave");
+  if (wave) wave.classList.toggle("hidden", !hasYandex());
   const lbl = $("#nav-likes-label");
-  if (lbl) lbl.textContent = isVk() ? "Моя музыка" : "Мне нравится";
+  if (lbl) lbl.textContent = "Любимое";
   applyTheme();
 }
 
 function applyConfig() {
-  const login = activeLogin();
-  const guest = isSc() && !login;
-  const name = isVk()
-    ? login || "Гость · VK"
-    : isYandex()
-    ? login || "Гость"
-    : login || (S.scGuest ? "Гость · SC" : "Гость");
+  const n = connectedCount();
+  const first = S.cfg.login || S.cfg.sc_login || S.cfg.vk_name || "";
+  $("#side-login").textContent = n ? "Аккаунты · " + n : "Аккаунты";
+  $("#avatar").textContent = (first || "?").toUpperCase()[0];
 
-  $("#side-login").textContent = name;
-  $("#avatar").textContent = (login || "?")[0].toUpperCase();
-
+  const names = [];
+  if (hasYandex()) names.push("Яндекс");
+  if (S.cfg.sc_has_token) names.push("SoundCloud");
+  else if (S.scGuest) names.push("SoundCloud · гость");
+  if (hasVk()) names.push("VK");
   const top = $("#top-login");
-  const options = [
-    ["yandex", "Яндекс Музыка"],
-    ["sc", "SoundCloud"],
-    ["vk", "VK Музыка"],
-  ]
-    .map(
-      ([v, label]) =>
-        `<option value="${v}"${S.provider === v ? " selected" : ""}>${label}</option>`
-    )
-    .join("");
-  const userText =
-    isYandex()
-      ? login
-        ? " @" + esc(login)
-        : ""
-      : login
-      ? " " + esc(login)
-      : isSc() && S.scGuest
-      ? " гость"
-      : "";
-  top.innerHTML = `<select id="prov-select" class="prov-select" title="Источник музыки">${options}</select>${userText ? `<span class="top-user">${userText.trim()}</span>` : ""}`;
+  top.innerHTML = `<button class="acct-chip" id="btn-accounts" type="button" title="Аккаунты и сервисы">${
+    names.length ? esc(names.join(" · ")) : "Подключить сервисы"
+  }</button>`;
 
   const vol = Math.round((S.cfg.volume != null ? S.cfg.volume : 0.8) * 100);
   $("#vol").value = vol;
   $("#vol").style.setProperty("--p", vol + "%");
   const volLabel = $("#vol-val");
   if (volLabel) volLabel.textContent = vol + "%";
-  audio.volume = (S.cfg.volume != null ? S.cfg.volume : 0.8);
+  audio.volume = S.cfg.volume != null ? S.cfg.volume : 0.8;
 
   const lo = $("#btn-logout");
-  if (!isYandex() && !login) {
-    lo.textContent = "Войти";
-    lo.classList.remove("hidden");
-  } else {
-    lo.textContent = "Выйти";
-    lo.classList.toggle("hidden", !login);
-  }
-
-  $("#side-title").textContent = isYandex()
-    ? "Плейлисты"
-    : isVk()
-    ? "VK Музыка"
-    : "SoundCloud";
-  void guest;
+  lo.textContent = "Настроить";
+  lo.classList.remove("hidden");
+  $("#side-title").textContent = "Плейлисты";
 }
 
 function renderSidePlaylists() {
   const box = $("#side-playlists");
-  if (isYandex()) {
-    if (!S.cfg.has_token) {
-      box.innerHTML = '<div class="side-empty">Войди, чтобы увидеть плейлисты</div>';
-      return;
-    }
-    const list = (S.playlists || []).filter((p) => p.kind !== 3);
-    if (!list.length) {
-      box.innerHTML = '<div class="side-empty">Плейлистов пока нет</div>';
-      return;
-    }
-    box.innerHTML = list
-      .map(
-        (p) =>
-          `<button class="pl-item" data-kind="${p.kind}" title="${esc(p.title)}">${esc(p.title)}<span class="pl-count">${p.track_count || ""}</span></button>`
+  const items = [];
+  (S.playlists || [])
+    .filter((p) => p.kind !== 3)
+    .forEach((p) =>
+      items.push(
+        `<button class="pl-item" data-kind="${p.kind}" title="${esc(p.title)}"><span class="pl-name">${esc(p.title)}</span><span class="pl-src ym">Я</span><span class="pl-count">${p.track_count || ""}</span></button>`
       )
-      .join("");
-    return;
-  }
-
-  if (isVk()) {
-    if (!S.cfg.vk_has_token) {
-      box.innerHTML = '<div class="side-empty">Войди в VK, чтобы увидеть плейлисты</div>';
-      return;
-    }
-    const list = S.vk.playlists || [];
-    if (!list.length) {
-      box.innerHTML = '<div class="side-empty">Плейлистов пока нет</div>';
-      return;
-    }
-    box.innerHTML = list
-      .map(
-        (p) =>
-          `<button class="pl-item" data-vk-playlist="${p.id}" data-owner="${p.owner_id}" data-key="${esc(p.access_key || "")}" title="${esc(p.title)}">${esc(p.title)}<span class="pl-count">${p.track_count || ""}</span></button>`
-      )
-      .join("");
-    return;
-  }
-
-  if (!S.cfg.sc_login) {
-    box.innerHTML = '<div class="side-empty">Войди в SoundCloud, чтобы видеть плейлисты</div>';
-    return;
-  }
-  const list = S.scPlaylists || [];
-  if (!list.length) {
-    box.innerHTML = '<div class="side-empty">Плейлистов пока нет</div>';
-    return;
-  }
-  box.innerHTML = list
-    .map(
-      (p) =>
-        `<button class="pl-item" data-sc-playlist="${p.id}" title="${esc(p.title)}">${esc(p.title)}<span class="pl-count">${p.track_count || ""}</span></button>`
+    );
+  (S.scPlaylists || []).forEach((p) =>
+    items.push(
+      `<button class="pl-item" data-sc-playlist="${p.id}" title="${esc(p.title)}"><span class="pl-name">${esc(p.title)}</span><span class="pl-src sc">SC</span><span class="pl-count">${p.track_count || ""}</span></button>`
     )
-    .join("");
+  );
+  (S.vk.playlists || []).forEach((p) =>
+    items.push(
+      `<button class="pl-item" data-vk-playlist="${p.id}" data-owner="${p.owner_id}" data-key="${esc(p.access_key || "")}" title="${esc(p.title)}"><span class="pl-name">${esc(p.title)}</span><span class="pl-src vk">VK</span><span class="pl-count">${p.track_count || ""}</span></button>`
+    )
+  );
+  if (!items.length) {
+    box.innerHTML =
+      '<div class="side-empty">Плейлистов нет. Подключи сервис в «Аккаунтах» — или создай плейлист.</div>';
+    return;
+  }
+  box.innerHTML = items.join("");
 }
 
 /* ---------- auth overlays ---------- */
@@ -383,48 +333,50 @@ async function loadPlaylists() {
   renderSidePlaylists();
 }
 
-async function enterApp() {
-  hideAuth();
-  try {
-    S.cfg = await invoke("api_config");
-  } catch (e) { /* ignore */ }
-  applyConfig();
-  updateProviderUI();
-  try {
-    const me = await invoke("api_me");
-    if (me && me.ok) {
-      S.cfg.login = me.login || S.cfg.login;
-      S.cfg.uid = me.uid || S.cfg.uid;
-      applyConfig();
-    }
-  } catch (e) { /* ignore */ }
-  await loadPlaylists();
-  try {
-    const ids = await invoke("api_likes_ids");
-    S.yandexLikes = new Set(ids || []);
-  } catch (e) {
-    S.yandexLikes = new Set();
+async function loadEverything() {
+  const jobs = [];
+  if (hasYandex()) {
+    jobs.push(
+      invoke("api_me")
+        .then((me) => {
+          if (me && me.ok) {
+            S.cfg.login = me.login || S.cfg.login;
+            S.cfg.uid = me.uid || S.cfg.uid;
+          }
+        })
+        .catch(() => {})
+    );
+    jobs.push(
+      invoke("api_playlists")
+        .then((r) => {
+          S.playlists = r || [];
+        })
+        .catch(() => {})
+    );
+    jobs.push(
+      invoke("api_likes_ids")
+        .then((ids) => {
+          S.yandexLikes = new Set(ids || []);
+        })
+        .catch(() => {})
+    );
   }
-  openHome();
-}
-
-async function loadScData() {
-  S.scPlaylists = [];
-  S.scLikes = [];
-  const jobs = [
-    invoke("api_sc_charts")
-      .then((r) => {
-        S.scCharts = markSc(r);
-      })
-      .catch(() => {
-        S.scCharts = S.scCharts || [];
-      }),
-  ];
   if (S.cfg.sc_has_token) {
+    jobs.push(
+      invoke("api_sc_me")
+        .then((me) => {
+          if (me && me.ok) {
+            S.cfg.sc_login = me.username || S.cfg.sc_login;
+            S.cfg.sc_uid = me.id || S.cfg.sc_uid;
+          }
+        })
+        .catch(() => {})
+    );
     jobs.push(
       invoke("api_sc_likes")
         .then((r) => {
-          S.scLikes = markSc(r);
+          S.scLikes = markSc(r || []);
+          S.scLiked = new Set(S.scLikes.map((t) => String(t.id)));
         })
         .catch(() => {})
     );
@@ -436,113 +388,80 @@ async function loadScData() {
         .catch(() => {})
     );
   }
+  jobs.push(
+    invoke("api_sc_charts")
+      .then((r) => {
+        S.scCharts = markSc(r || []);
+      })
+      .catch(() => {})
+  );
+  if (hasVk()) {
+    jobs.push(
+      invoke("api_vk_me")
+        .then((me) => {
+          if (me && me.ok) {
+            S.cfg.vk_name = me.name || S.cfg.vk_name;
+            S.cfg.vk_uid = me.id || S.cfg.vk_uid;
+          }
+        })
+        .catch(() => {})
+    );
+    jobs.push(
+      invoke("api_vk_playlists")
+        .then((r) => {
+          S.vk.playlists = r || [];
+        })
+        .catch(() => {})
+    );
+    jobs.push(
+      invoke("api_vk_tracks", { offset: 0 })
+        .then((r) => {
+          S.vk.myTracks = markVk(r || []);
+          S.vk.myOffset = S.vk.myTracks.length;
+          S.vk.addedKeys = new Set(S.vk.myTracks.map((t) => vkKey(t)));
+        })
+        .catch(() => {})
+    );
+    jobs.push(
+      invoke("api_vk_popular")
+        .then((r) => {
+          S.vk.popular = markVk(r || []);
+        })
+        .catch(() => {})
+    );
+  } else {
+    S.vk.playlists = [];
+    S.vk.myTracks = [];
+    S.vk.popular = [];
+    S.vk.addedKeys = new Set();
+  }
   await Promise.allSettled(jobs);
+  applyConfig();
   renderSidePlaylists();
+  updateProviderUI();
+}
+
+async function refreshAll() {
+  S.backStack = [];
+  S.viewSpec = null;
+  updateBackBtn();
+  await loadEverything();
+  openHome();
+}
+
+async function enterApp() {
+  hideAuth();
+  await refreshAll();
 }
 
 async function enterSc() {
   hideScAuth();
-  applyConfig();
-  updateProviderUI();
-  if (S.cfg.sc_has_token) {
-    try {
-      const me = await invoke("api_sc_me");
-      if (me && me.ok) {
-        S.cfg.sc_login = me.username || S.cfg.sc_login;
-        S.cfg.sc_uid = me.id || S.cfg.sc_uid;
-        applyConfig();
-      }
-    } catch (e) { /* ignore */ }
-  }
-  await loadScData();
-  S.scLiked = new Set((S.scLikes || []).map((t) => String(t.id)));
-  openHomeSc();
-}
-
-async function loadVkData() {
-  S.vk.myTracks = [];
-  S.vk.myOffset = 0;
-  S.vk.playlists = [];
-  S.vk.popular = [];
-  S.vk.addedKeys = new Set();
-  if (!S.cfg.vk_has_token) {
-    renderSidePlaylists();
-    return;
-  }
-  const jobs = [
-    invoke("api_vk_playlists")
-      .then((r) => {
-        S.vk.playlists = r || [];
-      })
-      .catch(() => {}),
-    invoke("api_vk_tracks", { offset: 0 })
-      .then((r) => {
-        S.vk.myTracks = markVk(r || []);
-        S.vk.myOffset = S.vk.myTracks.length;
-        S.vk.addedKeys = new Set(S.vk.myTracks.map((t) => vkKey(t)));
-      })
-      .catch(() => {}),
-    invoke("api_vk_popular")
-      .then((r) => {
-        S.vk.popular = markVk(r || []);
-      })
-      .catch(() => {}),
-  ];
-  await Promise.allSettled(jobs);
-  renderSidePlaylists();
+  await refreshAll();
 }
 
 async function enterVk() {
   hideVkAuth();
-  applyConfig();
-  updateProviderUI();
-  if (S.cfg.vk_has_token) {
-    try {
-      const me = await invoke("api_vk_me");
-      if (me && me.ok) {
-        S.cfg.vk_name = me.name || S.cfg.vk_name;
-        S.cfg.vk_uid = me.id || S.cfg.vk_uid;
-        applyConfig();
-      }
-    } catch (e) { /* ignore */ }
-  }
-  await loadVkData();
-  openHomeVk();
-}
-
-async function setProvider(p) {
-  if (p === S.provider) return;
-  stopPlayback();
-  S.provider = p;
-  S.cfg.provider = p;
-  invoke("api_set_provider", { provider: p }).catch(() => {});
-  updateProviderUI();
-  applyConfig();
-  renderSidePlaylists();
-  $("#content").innerHTML = "";
-  S.backStack = [];
-  S.viewSpec = null;
-  updateBackBtn();
-
-  if (p === "yandex") {
-    if (!S.cfg.has_token) {
-      showAuth("");
-      return;
-    }
-    await enterApp();
-  } else if (p === "vk") {
-    if (!S.cfg.vk_has_token) {
-      showVkAuth("");
-      return;
-    }
-    await enterVk();
-  } else {
-    if (!S.cfg.sc_has_token && !S.scGuest) {
-      showScAuth("");
-      return;
-    }
-    await enterSc();
-  }
+  await refreshAll();
 }
 
 /* ---------- views ---------- */
@@ -587,6 +506,13 @@ function rowHtml(t, i) {
     ? ""
     : `<button class="row-btn pl" data-act="playlist" type="button" title="В плейлист"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h11M4 11h11M4 16h7"/><path d="M18 12v7M14.5 15.5h7"/></svg></button>`;
   const linked = !t.sc && !t.vk;
+  const srcChip = t.local
+    ? ""
+    : t.sc
+    ? '<span class="src-chip sc">SC</span>'
+    : t.vk
+    ? '<span class="src-chip vk">VK</span>'
+    : '<span class="src-chip ym">Я</span>';
   const artistHtml =
     t.artist_id && linked
       ? `<span class="link-artist" data-artist-id="${t.artist_id}">${esc(t.artist || "—")}</span>`
@@ -602,7 +528,7 @@ function rowHtml(t, i) {
         <div class="tr-cover">${coverMini(t.cover, t.title || t.id)}</div>
         <div class="tr-text">
           <div class="tr-title">${esc(t.title || "Без названия")}</div>
-          <div class="tr-artist">${artistHtml}</div>
+          <div class="tr-artist">${srcChip}${artistHtml}</div>
         </div>
       </div>
       <div class="tr-album">${albumHtml}</div>
@@ -621,14 +547,36 @@ async function openHome() {
   S.autoLoadFn = null;
   setActiveNav("home");
   const cards = [];
-  cards.push(`
+  if (hasYandex()) {
+    cards.push(`
     <div class="card" data-kind="3">
       <div class="card-cover">
-        <div class="ph-big" style="--h:2;background:linear-gradient(140deg,#ff3d6e,#7b3dff)">♥</div>
+        <div class="ph-big" style="--h:270;background:linear-gradient(140deg,#7c5cff,#22d3ee)">♥</div>
       </div>
       <div class="card-title">Мне нравится</div>
-      <div class="card-sub">Любимые треки</div>
+      <div class="card-sub">Яндекс Музыка · любимые треки</div>
     </div>`);
+  }
+  if (S.cfg.sc_has_token) {
+    cards.push(`
+    <div class="card" data-sc-action="likes">
+      <div class="card-cover">
+        <div class="ph-big" style="--h:24;background:linear-gradient(140deg,#ff7a1a,#ff3d6e)">♥</div>
+      </div>
+      <div class="card-title">Мне нравится</div>
+      <div class="card-sub">SoundCloud · лайки</div>
+    </div>`);
+  }
+  if (hasVk()) {
+    cards.push(`
+    <div class="card" data-vk-action="my">
+      <div class="card-cover">
+        <div class="ph-big" style="--h:212;background:linear-gradient(140deg,#2c7bff,#6b3dff)">♪</div>
+      </div>
+      <div class="card-title">Моя музыка</div>
+      <div class="card-sub">VK Музыка · коллекция</div>
+    </div>`);
+  }
   (S.playlists || [])
     .filter((p) => p.kind !== 3)
     .forEach((p) => {
@@ -636,23 +584,189 @@ async function openHome() {
       <div class="card" data-kind="${p.kind}">
         <div class="card-cover">${coverBig(p.cover, p.title)}</div>
         <div class="card-title">${esc(p.title)}</div>
-        <div class="card-sub">${esc(p.owner || "")}${p.track_count ? " · " + p.track_count + " тр." : ""}</div>
+        <div class="card-sub">Яндекс${p.track_count ? " · " + p.track_count + " тр." : ""}</div>
       </div>`);
     });
+  (S.scPlaylists || []).forEach((p) => {
+    cards.push(`
+      <div class="card" data-sc-playlist="${p.id}">
+        <div class="card-cover">${coverBig(p.cover, p.title)}</div>
+        <div class="card-title">${esc(p.title)}</div>
+        <div class="card-sub">SoundCloud${p.track_count ? " · " + p.track_count + " тр." : ""}</div>
+      </div>`);
+  });
+  (S.vk.playlists || []).forEach((p) => {
+    cards.push(`
+      <div class="card" data-vk-playlist="${p.id}" data-owner="${p.owner_id}" data-key="${esc(p.access_key || "")}">
+        <div class="card-cover">${coverBig(p.cover, p.title)}</div>
+        <div class="card-title">${esc(p.title)}</div>
+        <div class="card-sub">VK Музыка${p.track_count ? " · " + p.track_count + " тр." : ""}</div>
+      </div>`);
+  });
 
-  $("#content").innerHTML = `
+  const pop = [...(S.scCharts || []), ...(S.vk.popular || [])];
+  S.tracksView = pop;
+  const rows = pop.map((t, i) => rowHtml(t, i)).join("");
+  const heroHtml = hasYandex()
+    ? `
     <div class="hero">
       <div class="hero-copy">
         <div class="hero-kicker">персональная станция</div>
         <h1>Моя волна</h1>
-        <p>Бесконечный поток музыки под твой вкус — прямо из Яндекс Музыки.</p>
+        <p>Бесконечный поток музыки под твой вкус — из Яндекс Музыки.</p>
         <button class="btn primary" data-action="play-wave">▶ Слушать волну</button>
       </div>
       <div class="hero-art">♪</div>
-    </div>
-    <div class="section-head"><h2>Плейлисты</h2><span class="muted">${cards.length}</span></div>
-    <div class="grid">${cards.join("")}</div>`;
+    </div>`
+    : `
+    <div class="hero">
+      <div class="hero-copy">
+        <div class="hero-kicker">твоя музыка</div>
+        <h1>Broken Music</h1>
+        <p>Музыка из всех сервисов в одном месте.</p>
+        <button class="btn primary" data-action="play-first">▶ Слушать</button>
+      </div>
+      <div class="hero-art">♪</div>
+    </div>`;
+
+  $("#content").innerHTML = `
+    ${heroHtml}
+    <div class="section-head"><h2>Моя библиотека</h2><span class="muted">${cards.length}</span></div>
+    ${
+      cards.length
+        ? `<div class="grid">${cards.join("")}</div>`
+        : `<div class="empty">Пока пусто. Нажми «Аккаунты» справа вверху и подключи Яндекс Музыку, SoundCloud или VK.</div>`
+    }
+    ${
+      pop.length
+        ? `<div class="section-head"><h2>Популярное сейчас</h2><span class="muted">${pop.length}</span></div><div class="track-table">${rows}</div>`
+        : ""
+    }`;
   updateActiveRow();
+}
+
+async function openLikes() {
+  markView(() => openLikes());
+  S.view = "likes";
+  S.waveMode = false;
+  S.autoLoadFn = null;
+  setActiveNav("likes");
+  $("#content").innerHTML = loadingBlock("Загружаю любимое…");
+  const all = [];
+  if (hasYandex()) {
+    try {
+      const pl = await invoke("api_playlist", { kind: 3 });
+      all.push(...(pl.tracks || []));
+    } catch (e) { /* ignore */ }
+  }
+  if (S.cfg.sc_has_token) {
+    if (!S.scLikes.length) {
+      try {
+        S.scLikes = markSc(await invoke("api_sc_likes"));
+        S.scLiked = new Set(S.scLikes.map((t) => String(t.id)));
+      } catch (e) { /* ignore */ }
+    }
+    all.push(...(S.scLikes || []));
+  }
+  if (hasVk()) all.push(...(S.vk.myTracks || []));
+  if (!all.length) {
+    $("#content").innerHTML = errorBlock("Пока пусто — лайкай треки, и они появятся здесь.");
+    return;
+  }
+  S.tracksView = all;
+  renderTrackList("Любимое", "", all, "Все сервисы · " + all.length + " треков");
+  setActiveNav("likes");
+}
+
+/* ---------- аккаунты и сервисы ---------- */
+
+function accRow(id, title, status, connected) {
+  return `
+    <div class="acc-row">
+      <div class="acc-info">
+        <div class="acc-title">${title}</div>
+        <div class="acc-status">${esc(status)}</div>
+      </div>
+      <div class="acc-actions">
+        ${
+          connected
+            ? `<button class="btn ghost sm" data-acc="logout" data-svc="${id}" type="button">Выйти</button>`
+            : `<button class="btn primary sm" data-acc="login" data-svc="${id}" type="button">Войти</button>`
+        }
+      </div>
+    </div>`;
+}
+
+function renderAccountsModal() {
+  const rows = [];
+  rows.push(
+    accRow("ym", "Яндекс Музыка", hasYandex() ? S.cfg.login || "подключено" : "не подключён", hasYandex())
+  );
+  rows.push(
+    accRow(
+      "sc",
+      "SoundCloud",
+      S.cfg.sc_has_token
+        ? S.cfg.sc_login || "подключён"
+        : S.scGuest
+        ? "гостевой режим"
+        : "не подключён",
+      !!S.cfg.sc_has_token
+    )
+  );
+  rows.push(
+    accRow("vk", "VK Музыка", hasVk() ? S.cfg.vk_name || "подключено" : "не подключён", hasVk())
+  );
+  $("#acc-list").innerHTML = rows.join("");
+}
+
+function openAccountsModal() {
+  renderAccountsModal();
+  $("#acc-modal").classList.remove("hidden");
+}
+
+function closeAccountsModal() {
+  $("#acc-modal").classList.add("hidden");
+}
+
+async function accAction(svc, act) {
+  if (act === "login") {
+    closeAccountsModal();
+    if (svc === "ym") showAuth("");
+    else if (svc === "sc") showScAuth("");
+    else if (svc === "vk") showVkAuth("");
+    return;
+  }
+  try {
+    if (svc === "ym") {
+      await invoke("api_logout");
+      S.cfg.has_token = false;
+      S.cfg.login = "";
+      S.cfg.uid = 0;
+      S.playlists = [];
+      S.yandexLikes = new Set();
+    } else if (svc === "sc") {
+      await invoke("api_sc_logout");
+      S.cfg.sc_has_token = false;
+      S.cfg.sc_login = "";
+      S.cfg.sc_uid = 0;
+      S.scGuest = false;
+      S.scLikes = [];
+      S.scPlaylists = [];
+      S.scLiked = new Set();
+    } else if (svc === "vk") {
+      await invoke("api_vk_logout");
+      S.cfg.vk_has_token = false;
+      S.cfg.vk_name = "";
+      S.cfg.vk_uid = 0;
+      S.vk = { myTracks: [], myOffset: 0, addedKeys: new Set(), playlists: [], popular: [] };
+    }
+    toast("Выход выполнен");
+    await refreshAll();
+    renderAccountsModal();
+  } catch (e) {
+    toast("Не удалось: " + e);
+  }
 }
 
 async function openYandexPlaylist(kind) {
@@ -1295,7 +1409,7 @@ async function doSearch(q) {
   S.loadingMore = false;
   setActiveNav("search");
 
-  if (!isYandex() && /(^https?:\/\/)?(www\.|on\.)?soundcloud\.com\//i.test(q)) {
+  if (/(^https?:\/\/)?(www\.|on\.)?soundcloud\.com\//i.test(q)) {
     const url = q.startsWith("http") ? q : "https://" + q;
     $("#content").innerHTML = loadingBlock("Открываю ссылку SoundCloud…");
     try {
@@ -1321,37 +1435,95 @@ async function doSearch(q) {
 
   $("#content").innerHTML = loadingBlock("Ищу «" + q + "»…");
   try {
-    if (isYandex()) {
-      const tracks = await invoke("api_search", { text: q });
-      S.tracksView = tracks || [];
-      renderTrackList(
-        "Поиск: «" + q + "»",
-        "",
-        S.tracksView,
-        S.tracksView.length + " треков найдено"
-      );
-    } else if (isVk()) {
-      const tracks = markVk(await invoke("api_vk_search", { text: q, offset: 0 }));
-      S.vkSearch = { q, offset: tracks.length };
-      S.tracksView = tracks;
-      const hasMore = tracks.length >= 40;
-      renderTrackList("Поиск: «" + q + "»", "", tracks, "VK Музыка · поиск", {
-        moreAction: hasMore ? "vk-search-more" : "",
-      });
-      if (hasMore) S.autoLoadFn = vkSearchMore;
-    } else {
-      const [tracks, playlists] = await Promise.all([
-        invoke("api_sc_search", { text: q, offset: 0 }),
-        invoke("api_sc_search_playlists", { text: q, offset: 0 }).catch(() => []),
-      ]);
-      S.scSearch = { q, offset: (tracks || []).length };
-      S.autoLoadFn = scSearchMore;
-      renderScSearch(q, markSc(tracks || []), playlists || []);
+    const ymP = hasYandex() ? invoke("api_search", { text: q }).catch(() => []) : Promise.resolve([]);
+    const scP = invoke("api_sc_search", { text: q, offset: 0 }).catch(() => []);
+    const scPlP = invoke("api_sc_search_playlists", { text: q, offset: 0 }).catch(() => []);
+    const vkP = hasVk() ? invoke("api_vk_search", { text: q, offset: 0 }).catch(() => []) : Promise.resolve([]);
+    const [ym, sc, pls, vkRes] = await Promise.all([ymP, scP, scPlP, vkP]);
+    const tracks = [...(ym || []), ...markSc(sc || []), ...markVk(vkRes || [])];
+    S.searchState = {
+      q,
+      scOffset: (sc || []).length,
+      scDone: !sc || sc.length < 30,
+      vkOffset: (vkRes || []).length,
+      vkDone: !hasVk() || (vkRes || []).length < 40,
+    };
+    S.tracksView = tracks;
+    renderSearchAll(q, tracks, pls || []);
+    if (!S.searchState.scDone || !S.searchState.vkDone) {
+      S.autoLoadFn = searchMoreAll;
     }
-    setActiveNav("search");
   } catch (e) {
     $("#content").innerHTML = errorBlock("Поиск не удался: " + e);
   }
+  setActiveNav("search");
+}
+
+function renderSearchAll(q, tracks, playlists) {
+  const plCards = (playlists || [])
+    .map(
+      (p) => `
+      <div class="card" data-sc-playlist="${p.id}">
+        <div class="card-cover">${coverBig(p.cover, p.title)}</div>
+        <div class="card-title">${esc(p.title)}</div>
+        <div class="card-sub">SoundCloud${p.track_count ? " · " + p.track_count + " тр." : ""}</div>
+      </div>`
+    )
+    .join("");
+  const rows = tracks.map((t, i) => rowHtml(t, i)).join("");
+  const more = S.searchState && (!S.searchState.scDone || !S.searchState.vkDone);
+  $("#content").innerHTML = `
+    <div class="search-head">
+      <div class="kicker">поиск по всем сервисам</div>
+      <h1>${esc(q)}</h1>
+    </div>
+    ${
+      plCards
+        ? `<div class="section-head"><h2>Плейлисты SoundCloud</h2><span class="muted">${(playlists || []).length}</span></div><div class="grid">${plCards}</div>`
+        : ""
+    }
+    <div class="section-head"><h2>Треки</h2><span class="muted search-count">${tracks.length} треков</span></div>
+    <div class="track-table">${rows || '<div class="empty">Ничего не найдено</div>'}</div>
+    ${
+      more
+        ? '<div class="load-more-wrap"><button class="btn ghost" data-action="search-more" type="button">Показать ещё</button></div>'
+        : ""
+    }`;
+  updateActiveRow();
+}
+
+async function searchMoreAll() {
+  const st = S.searchState;
+  if (S.loadingMore || !st || !st.q) return;
+  S.loadingMore = true;
+  try {
+    const scP = st.scDone ? Promise.resolve(null) : invoke("api_sc_search", { text: st.q, offset: st.scOffset }).catch(() => null);
+    const vkP =
+      st.vkDone || !hasVk()
+        ? Promise.resolve(null)
+        : invoke("api_vk_search", { text: st.q, offset: st.vkOffset }).catch(() => null);
+    const [sc, vk] = await Promise.all([scP, vkP]);
+    const fresh = [];
+    if (sc) {
+      st.scOffset += sc.length;
+      if (sc.length < 30) st.scDone = true;
+      fresh.push(...markSc(sc));
+    }
+    if (vk) {
+      st.vkOffset += vk.length;
+      if (vk.length < 40) st.vkDone = true;
+      fresh.push(...markVk(vk));
+    }
+    const uniq = fresh.filter((t) => !S.tracksView.some((x) => x.id === t.id));
+    if (uniq.length) appendTrackRows(uniq);
+    if (st.scDone && st.vkDone) {
+      removeLoadMore();
+      S.autoLoadFn = null;
+    }
+  } catch (e) {
+    toast("Не удалось догрузить: " + e);
+  }
+  S.loadingMore = false;
 }
 
 function renderTrackList(title, cover, tracks, subtitle, opts) {
@@ -1753,7 +1925,7 @@ async function advance(auto) {
     playCurrent();
     return;
   }
-  if (S.waveMode && isYandex()) {
+  if (S.waveMode && hasYandex()) {
     const ok = await extendWave();
     if (ok && S.qi < S.queue.length - 1) {
       S.qi += 1;
@@ -2101,16 +2273,12 @@ function bindGlobal() {
     btn.addEventListener("click", async () => {
       const a = btn.dataset.action;
       if (a === "home") {
-        if (isYandex()) openHome();
-        else if (isVk()) openHomeVk();
-        else openHomeSc();
-      } else if (a === "wave" && isYandex()) {
+        openHome();
+      } else if (a === "wave" && hasYandex()) {
         const ok = await openWave();
         if (ok && S.tracksView.length) playAt(S.tracksView, 0);
       } else if (a === "likes") {
-        if (isYandex()) openYandexPlaylist(3);
-        else if (isVk()) openVkMy();
-        else openScLikes();
+        openLikes();
       } else if (a === "search") {
         $("#search-input").focus();
       } else if (a === "local") {
@@ -2119,8 +2287,8 @@ function bindGlobal() {
     });
   });
 
-  $("#top-login").addEventListener("change", (e) => {
-    if (e.target && e.target.id === "prov-select") setProvider(e.target.value);
+  $("#top-login").addEventListener("click", (e) => {
+    if (e.target.closest("#btn-accounts")) openAccountsModal();
   });
 
   $("#side-playlists").addEventListener("click", (e) => {
@@ -2132,64 +2300,18 @@ function bindGlobal() {
     else if (b.dataset.kind) openYandexPlaylist(parseInt(b.dataset.kind, 10));
   });
 
-  $("#btn-logout").addEventListener("click", async () => {
-    if (isVk()) {
-      if (!S.cfg.vk_name) {
-        showVkAuth("");
-        return;
-      }
-      await invoke("api_vk_logout");
-      S.cfg.vk_has_token = false;
-      S.cfg.vk_name = "";
-      S.cfg.vk_uid = 0;
-      S.vk.myTracks = [];
-      S.vk.playlists = [];
-      S.vk.popular = [];
-      S.vk.addedKeys = new Set();
-      S.queue = [];
-      S.qi = -1;
-      S.tracksView = [];
-      stopPlayback();
-      resetNow();
-      applyConfig();
-      renderSidePlaylists();
-      $("#content").innerHTML = "";
-      showVkAuth("");
-      return;
-    }
-    if (isSc() && !S.cfg.sc_login) {
-      showScAuth("");
-      return;
-    }
-    if (isYandex()) {
-      await invoke("api_logout");
-      S.cfg.has_token = false;
-      S.cfg.login = "";
-      S.cfg.uid = 0;
-      S.playlists = [];
-      S.queue = [];
-      S.qi = -1;
-      S.tracksView = [];
-      stopPlayback();
-      resetNow();
-      applyConfig();
-      renderSidePlaylists();
-      $("#content").innerHTML = "";
-      showAuth("");
-    } else {
-      await invoke("api_sc_logout");
-      S.cfg.sc_has_token = false;
-      S.cfg.sc_login = "";
-      S.cfg.sc_uid = 0;
-      S.scGuest = false;
-      S.scLikes = [];
-      S.scPlaylists = [];
-      stopPlayback();
-      applyConfig();
-      renderSidePlaylists();
-      $("#content").innerHTML = "";
-      showScAuth("");
-    }
+  $("#btn-logout").addEventListener("click", () => {
+    openAccountsModal();
+  });
+
+  /* Аккаунты и сервисы */
+  $("#acc-close").addEventListener("click", closeAccountsModal);
+  $("#acc-modal").addEventListener("click", (e) => {
+    if (e.target.id === "acc-modal") closeAccountsModal();
+  });
+  $("#acc-list").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-acc]");
+    if (b) accAction(b.dataset.svc, b.dataset.acc);
   });
 
   $("#search-input").addEventListener("input", (e) => {
@@ -2271,6 +2393,8 @@ function bindGlobal() {
       openArtistWave();
     } else if (a === "artist-more") {
       loadMoreArtistTracks();
+    } else if (a === "search-more") {
+      searchMoreAll();
     } else if (a === "vk-search-more") {
       vkSearchMore();
     } else if (a === "vk-my-more") {
@@ -2694,12 +2818,7 @@ async function boot() {
   try {
     S.cfg = await invoke("api_config");
   } catch (e) { /* ignore */ }
-  S.provider =
-    S.cfg.provider === "sc" ? "sc" : S.cfg.provider === "vk" ? "vk" : "yandex";
-  if (S.provider === "yandex" && !S.cfg.has_token) {
-    if (S.cfg.sc_has_token) S.provider = "sc";
-    else if (S.cfg.vk_has_token) S.provider = "vk";
-  }
+  S.provider = "all";
   applyConfig();
   updateProviderUI();
   bindGlobal();
@@ -2759,28 +2878,11 @@ async function boot() {
     }
   });
 
-  if (isYandex()) {
-    if (S.cfg.has_token) {
-      await enterApp();
-    } else {
-      renderSidePlaylists();
-      showAuth("");
-    }
-  } else if (isVk()) {
-    if (S.cfg.vk_has_token) {
-      await enterVk();
-    } else {
-      renderSidePlaylists();
-      showVkAuth("");
-    }
-  } else {
-    if (S.cfg.sc_has_token) {
-      await enterSc();
-    } else {
-      renderSidePlaylists();
-      showScAuth("");
-    }
+  await loadEverything();
+  if (!connectedCount() && !S.scGuest) {
+    openAccountsModal();
   }
+  openHome();
 
   setInterval(poll, 400);
   setInterval(pushMiniState, 1000);
