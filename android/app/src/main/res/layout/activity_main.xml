@@ -230,9 +230,20 @@
         </LinearLayout>
 
         <ImageView
+            android:id="@+id/miniPrev"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_circle"
+            android:contentDescription="Предыдущий"
+            android:padding="9dp"
+            android:src="@drawable/ic_prev"
+            android:tint="#FFFFFF" />
+
+        <ImageView
             android:id="@+id/miniPlay"
             android:layout_width="38dp"
             android:layout_height="38dp"
+            android:layout_marginStart="8dp"
             android:background="@drawable/bg_circle"
             android:contentDescription="Играть"
             android:padding="9dp"

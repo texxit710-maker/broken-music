@@ -254,4 +254,13 @@ object Repo {
             notifyChanged()
         }
     }
+
+    fun removeFromPlaylist(idx: Int, trackId: String) {
+        val pl = playlists.getOrNull(idx) ?: return
+        val removed = pl.tracks.removeAll { it.id == trackId }
+        if (removed) {
+            scheduleSaveLib()
+            notifyChanged()
+        }
+    }
 }

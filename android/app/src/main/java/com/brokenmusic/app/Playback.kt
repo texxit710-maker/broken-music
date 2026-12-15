@@ -200,6 +200,31 @@ object Playback {
         svc?.player?.seekTo(ms.coerceAtLeast(0L))
     }
 
+    /** Поставить трек сразу после текущего. */
+    fun playNext(track: Track) {
+        if (Repo.queue.isEmpty() || Repo.qi < 0) {
+            playAt(listOf(track), 0)
+            return
+        }
+        val at = (Repo.qi + 1).coerceAtMost(Repo.queue.size)
+        Repo.queue.add(at, track)
+        StreamResolver.prefetch(track.id)
+        toast("Следующим: ${track.title.ifEmpty { "Без названия" }}")
+        notifyUi()
+    }
+
+    /** Добавить трек в конец очереди. */
+    fun addToQueue(track: Track) {
+        if (Repo.queue.isEmpty() || Repo.qi < 0) {
+            playAt(listOf(track), 0)
+            return
+        }
+        Repo.queue.add(track)
+        if (Repo.queue.size == Repo.qi + 2) StreamResolver.prefetch(track.id)
+        toast("В очередь: ${track.title.ifEmpty { "Без названия" }}")
+        notifyUi()
+    }
+
     fun onError(code: String) {
         Log.e(TAG, "player error: $code")
         toast("Ошибка воспроизведения")

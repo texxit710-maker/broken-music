@@ -48,6 +48,8 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         const val BTN_LOGIN = 1
         const val BTN_NEW_PL = 2
         const val BTN_DEL_PL = 3
+        const val BTN_SHUFFLE_LIKES = 4
+        const val BTN_SHUFFLE_PL = 5
         private const val PAGE = 30
     }
 
@@ -157,6 +159,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
         findViewById<View>(R.id.tabPls).setOnClickListener { switchTab("playlists") }
 
         findViewById<View>(R.id.miniOpen).setOnClickListener { showPlayer() }
+        findViewById<View>(R.id.miniPrev).setOnClickListener { Playback.prev() }
         findViewById<View>(R.id.miniPlay).setOnClickListener { Playback.toggle() }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(false) }
 
@@ -381,8 +384,12 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                 rows.add(MainAdapter.Row.BackRow(pl.title.ifEmpty { "Плейлист" }))
                 if (pl.tracks.isEmpty()) {
                     rows.add(MainAdapter.Row.EmptyRow("В плейлисте пока нет треков. Добавляй треки кнопкой ＋."))
+                } else {
+                    rows.add(MainAdapter.Row.BtnRow("⇄  Перемешать", MainAdapter.STYLE_GHOST, BTN_SHUFFLE_PL))
                 }
-                pl.tracks.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
+                pl.tracks.forEachIndexed { i, t ->
+                    rows.add(MainAdapter.Row.TrackRow(t, i, removeFromPl = plIdx))
+                }
                 rows.add(MainAdapter.Row.BtnRow("Удалить плейлист", MainAdapter.STYLE_DANGER, BTN_DEL_PL))
                 adapter.setItems(rows)
                 return
@@ -441,6 +448,7 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
                     if (Repo.likes.isEmpty()) {
                         rows.add(MainAdapter.Row.EmptyRow("Пусто. Нажимай ♥ у треков, чтобы добавить их сюда."))
                     } else {
+                        rows.add(MainAdapter.Row.BtnRow("⇄  Перемешать", MainAdapter.STYLE_GHOST, BTN_SHUFFLE_LIKES))
                         Repo.likes.forEachIndexed { i, t -> rows.add(MainAdapter.Row.TrackRow(t, i)) }
                     }
                 }
@@ -537,7 +545,48 @@ class MainActivity : AppCompatActivity(), MainAdapter.Callbacks {
             BTN_LOGIN -> openAccount()
             BTN_NEW_PL -> promptNewPlaylist()
             BTN_DEL_PL -> confirmDeletePlaylist()
+            BTN_SHUFFLE_LIKES -> shufflePlay(Repo.likes)
+            BTN_SHUFFLE_PL -> shufflePlay(Repo.playlists.getOrNull(plIdx)?.tracks ?: emptyList())
         }
+    }
+
+    private fun shufflePlay(list: List<Track>) {
+        if (list.isEmpty()) {
+            toast("Список пуст")
+            return
+        }
+        val q = ArrayList(list)
+        q.shuffle()
+        Playback.playAt(q, 0)
+        toast("Перемешано: ${pluralTracks(q.size)}")
+    }
+
+    override fun onTrackMenu(track: Track) {
+        val title = track.title.ifEmpty { "Без названия" } +
+            (if (track.artist.isNotEmpty()) " — ${track.artist}" else "")
+        val options = arrayOf(
+            "▶  Играть следующим",
+            "＋  В конец очереди",
+            if (Repo.likedIds.contains(track.id)) "♥  Убрать из избранного" else "♥  В избранное",
+            "＋  В плейлист"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> Playback.playNext(track)
+                    1 -> Playback.addToQueue(track)
+                    2 -> onLike(track)
+                    3 -> onAdd(track)
+                }
+            }
+            .show()
+    }
+
+    override fun onRemoveFromPl(plIdx: Int, track: Track) {
+        val name = Repo.playlists.getOrNull(plIdx)?.title ?: "плейлист"
+        Repo.removeFromPlaylist(plIdx, track.id)
+        toast("Убрано из «$name»")
     }
 
     /* ---------- данные ---------- */

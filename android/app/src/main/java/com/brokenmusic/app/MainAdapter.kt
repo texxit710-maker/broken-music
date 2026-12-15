@@ -14,6 +14,8 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         fun onPlayTrack(track: Track, idx: Int)
         fun onLike(track: Track)
         fun onAdd(track: Track)
+        fun onTrackMenu(track: Track)
+        fun onRemoveFromPl(plIdx: Int, track: Track)
         fun onOpenUserPl(idx: Int)
         fun onOpenScPl(pl: ScPlaylist)
         fun onBack()
@@ -25,7 +27,8 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
     sealed class Row {
         data class Hero(val subtitle: String) : Row()
         data class Header(val title: String, val count: String = "") : Row()
-        data class TrackRow(val track: Track, val idx: Int) : Row()
+        /** removeFromPl >= 0 — строка в просмотре плейлиста: «＋» превращается в «✕ убрать». */
+        data class TrackRow(val track: Track, val idx: Int, val removeFromPl: Int = -1) : Row()
         data class PlRow(val pl: PlPlaylist, val idx: Int) : Row()
         data class ScPlRow(val pl: ScPlaylist) : Row()
         data class BackRow(val title: String) : Row()
@@ -174,7 +177,24 @@ class MainAdapter(private val cb: Callbacks) : RecyclerView.Adapter<RecyclerView
         val liked = Repo.likedIds.contains(t.id)
         like.setColorFilter(if (liked) ctx.getColor(R.color.pink) else ctx.getColor(R.color.muted))
         like.setOnClickListener { cb.onLike(t) }
-        v.findViewById<View>(R.id.addBtn).setOnClickListener { cb.onAdd(t) }
+
+        val addBtn = v.findViewById<ImageView>(R.id.addBtn)
+        if (row.removeFromPl >= 0) {
+            addBtn.setImageResource(R.drawable.ic_close)
+            addBtn.setColorFilter(ctx.getColor(R.color.pink))
+            addBtn.contentDescription = "Убрать из плейлиста"
+            addBtn.setOnClickListener { cb.onRemoveFromPl(row.removeFromPl, t) }
+        } else {
+            addBtn.setImageResource(R.drawable.ic_add)
+            addBtn.setColorFilter(ctx.getColor(R.color.muted))
+            addBtn.contentDescription = "В плейлист"
+            addBtn.setOnClickListener { cb.onAdd(t) }
+        }
+
         v.setOnClickListener { cb.onPlayTrack(t, row.idx) }
+        v.setOnLongClickListener {
+            cb.onTrackMenu(t)
+            true
+        }
     }
 }
