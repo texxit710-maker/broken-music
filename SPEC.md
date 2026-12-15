@@ -130,7 +130,7 @@ broken-music/
 26b. [~] v0.7.1: мобильная PWA (site/public/m/, прокси /api/sc/* в api.mjs) — код готов,
     деплой на Netlify заблокирован: «credit usage exceeded» (нужны кредиты/новый период).
 26. [x] v0.7.0: подключения Яндекс/SoundCloud/VK убраны; свой аккаунт Broken Music —
-    сайт https://broken-music-player-336.netlify.app (папка site/: Netlify Functions +
+    сайт https://broken-music.netlify.app (папка site/: Netlify Functions +
     Blobs: register/login/logout/me/library), регистрация только на сайте; в приложении
     вход по email/паролю (модалка «Аккаунт Broken Music»); лайки и плейлисты в аккаунте;
     музыка — открытый SoundCloud (гость) + локальные файлы.

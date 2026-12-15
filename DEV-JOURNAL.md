@@ -1,5 +1,21 @@
 # DEV-JOURNAL — Broken Music
 
+## v0.7.2 — 2026-12-15
+Статус: переезд на новый Netlify-аккаунт; сайт + API + мобильная PWA задеплоены.
+
+### Что изменилось
+- Новый аккаунт Netlify (b.pavlyuchenko19@mail.ru): сайт **https://broken-music.netlify.app**
+  (siteId 165d5241-80c6-4a6e-8f7a-cd3c74d36172, имя broken-music), SSO-защита снята.
+- Задеплоено всё: страница аккаунта, /api (аккаунт), /api/sc/* (прокси SoundCloud),
+  мобильная PWA /m/ (manifest, sw, иконки, hls.js).
+- Приложение: BM_API → https://broken-music.netlify.app/api (main.rs), ссылки в app.js/index.html,
+  README; версия 0.7.2.
+
+### Проверено live (broken-music.netlify.app)
+- GET /, /m/, /m/app.js, /m/manifest.webmanifest, /m/icon-192.png → 200.
+- API аккаунта: register/login/me/save library → ок.
+- Прокси SC: charts 30, search 30, playlists 12, playlist (416 треков), stream → hls URL.
+
 ## v0.7.1 (mobile PWA) — 2026-12-15
 Статус: мобильная версия (PWA) готова в репозитории; деплой на Netlify заблокирован кредитами аккаунта.
 
@@ -29,7 +45,7 @@
 Статус: свой аккаунт Broken Music (сайт на Netlify), подключения Яндекс/SoundCloud/VK убраны.
 
 ### Что изменилось
-- **Сайт**: https://broken-music-player-336.netlify.app (Netlify, проект broken-music-player,
+- **Сайт**: https://broken-music.netlify.app (Netlify, проект broken-music-player,
   папка `site/`): статическая страница (Aurora Glass, вход/регистрация/профиль) + функция
   `netlify/functions/api.mjs` (Functions v2, path `/api/*`): POST /api/register (email+пароль,
   scrypt, сессии), POST /api/login, POST /api/logout, GET /api/me (user+library),

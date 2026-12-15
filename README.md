@@ -2,7 +2,7 @@
 
 Десктопный музыкальный плеер для Windows: музыка из открытого SoundCloud, локальные файлы и свой аккаунт Broken Music (лайки, плейлисты, синхронизация).
 
-- Сайт аккаунта (регистрация только там): https://broken-music-player-336.netlify.app
+- Сайт аккаунта (регистрация только там): https://broken-music.netlify.app
 - В приложении — только «Войти в аккаунт» с тем же email и паролем; без аккаунта плеер тоже работает.
 
 Rust (Tauri 2 + rodio + hls.js) + ванильные HTML/CSS/JS, без npm и сборщиков. Сайт (`site/`) — Netlify Functions + Netlify Blobs.

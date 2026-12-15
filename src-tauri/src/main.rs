@@ -167,7 +167,7 @@ fn api_config(state: State<'_, AppState>) -> ConfigView {
 
 /* ---------- Аккаунт Broken Music (сайт на Netlify) ---------- */
 
-const BM_API: &str = "https://broken-music-player-336.netlify.app/api";
+const BM_API: &str = "https://broken-music.netlify.app/api";
 
 #[tauri::command]
 async fn api_bm_login(

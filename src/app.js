@@ -2091,7 +2091,7 @@ function bindGlobal() {
       return;
     }
     if (e.target.closest("#bm-register-link")) {
-      invoke("api_open_url", { url: "https://broken-music-player-336.netlify.app" }).catch((err) =>
+      invoke("api_open_url", { url: "https://broken-music.netlify.app" }).catch((err) =>
         toast(String(err))
       );
     }
