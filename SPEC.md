@@ -127,6 +127,8 @@ broken-music/
     «Любимое» и сайдбар объединяют Яндекс + SoundCloud + VK; модалка «Аккаунты»
     (Войти/Выйти по сервисам); новый вид Aurora Glass (стекло + градиенты
     #7c5cff→#22d3ee).
+26b. [~] v0.7.1: мобильная PWA (site/public/m/, прокси /api/sc/* в api.mjs) — код готов,
+    деплой на Netlify заблокирован: «credit usage exceeded» (нужны кредиты/новый период).
 26. [x] v0.7.0: подключения Яндекс/SoundCloud/VK убраны; свой аккаунт Broken Music —
     сайт https://broken-music-player-336.netlify.app (папка site/: Netlify Functions +
     Blobs: register/login/logout/me/library), регистрация только на сайте; в приложении

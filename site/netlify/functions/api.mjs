@@ -149,8 +149,148 @@ export default async (req) => {
       return json({ ok: true, updatedAt: library.updatedAt });
     }
 
+    if (path.startsWith("sc/")) {
+      return await scProxy(path.slice(3), url);
+    }
+
     return json({ ok: false, error: "not found" }, 404);
   } catch (e) {
     return json({ ok: false, error: "Ошибка сервера: " + (e && e.message ? e.message : e) }, 500);
   }
 };
+
+/* ---------- прокси открытого SoundCloud для мобильной версии ---------- */
+
+const SC_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
+const SC_API = "https://api-v2.soundcloud.com";
+const SC_FALLBACK_ID = "KKzJxmw11tYpCs6T24P4uUYhqmjalG6M";
+let scCid = { id: "", ts: 0 };
+
+async function scClientId() {
+  if (scCid.id && Date.now() - scCid.ts < 6 * 3600 * 1000) return scCid.id;
+  try {
+    const r = await fetch("https://m.soundcloud.com/", { headers: { "User-Agent": SC_UA, Accept: "text/html" } });
+    const html = await r.text();
+    const m = html.match(/"clientId":"([0-9A-Za-z]{32})"/);
+    if (m) {
+      scCid = { id: m[1], ts: Date.now() };
+      return m[1];
+    }
+  } catch (e) { /* ignore */ }
+  return SC_FALLBACK_ID;
+}
+
+function scCover(u) {
+  if (!u) return "";
+  let s = String(u);
+  if (s.includes("i1.sndcdn.com")) s = s.replace("i1.sndcdn.com", "i2.sndcdn.com");
+  if (s.includes("i4.sndcdn.com")) s = s.replace("i4.sndcdn.com", "i3.sndcdn.com");
+  s = s.replace("-large.", "-t500x500.");
+  return s;
+}
+
+function scTrack(t) {
+  if (!t || t.id == null) return null;
+  const user = t.user || {};
+  let cover = scCover(t.artwork_url);
+  if (!cover) cover = scCover(user.avatar_url);
+  return {
+    id: t.id,
+    title: t.title || "Без названия",
+    artist: user.username || "",
+    album: t.genre || "",
+    duration_ms: t.duration || 0,
+    cover,
+    permalink: t.permalink_url || "",
+    streamable: t.streamable !== false,
+  };
+}
+
+function scPlaylist(p) {
+  if (!p || p.id == null) return null;
+  const user = p.user || {};
+  let cover = scCover(p.artwork_url);
+  if (!cover) cover = scCover(user.avatar_url);
+  return {
+    id: p.id,
+    title: p.title || "Плейлист",
+    track_count: p.track_count || 0,
+    cover,
+    user: user.username || "",
+  };
+}
+
+async function scProxy(sub, url) {
+  const cid = await scClientId();
+  const gh = { "User-Agent": SC_UA, Accept: "application/json", Referer: "https://soundcloud.com/" };
+
+  if (sub === "charts") {
+    const r = await fetch(
+      `${SC_API}/charts?kind=trending&genre=soundcloud:genres:all-music&limit=30&client_id=${cid}`,
+      { headers: gh }
+    );
+    const v = await r.json();
+    const tracks = (v.collection || []).map((x) => scTrack(x && x.track)).filter(Boolean);
+    return json({ ok: true, tracks });
+  }
+
+  if (sub === "search") {
+    const q = url.searchParams.get("q") || "";
+    const offset = url.searchParams.get("offset") || "0";
+    if (!q.trim()) return json({ ok: true, tracks: [] });
+    const r = await fetch(
+      `${SC_API}/search/tracks?q=${encodeURIComponent(q)}&limit=30&offset=${offset}&client_id=${cid}`,
+      { headers: gh }
+    );
+    const v = await r.json();
+    const tracks = (v.collection || []).map(scTrack).filter(Boolean);
+    return json({ ok: true, tracks });
+  }
+
+  if (sub === "search_playlists") {
+    const q = url.searchParams.get("q") || "";
+    const offset = url.searchParams.get("offset") || "0";
+    if (!q.trim()) return json({ ok: true, playlists: [] });
+    const r = await fetch(
+      `${SC_API}/search/playlists?q=${encodeURIComponent(q)}&limit=12&offset=${offset}&client_id=${cid}`,
+      { headers: gh }
+    );
+    const v = await r.json();
+    const playlists = (v.collection || []).map(scPlaylist).filter(Boolean);
+    return json({ ok: true, playlists });
+  }
+
+  if (sub === "playlist") {
+    const id = url.searchParams.get("id");
+    if (!id) return json({ ok: false, error: "нет id" }, 400);
+    const r = await fetch(`${SC_API}/playlists/${encodeURIComponent(id)}?client_id=${cid}`, { headers: gh });
+    const v = await r.json();
+    let cover = scCover(v.artwork_url);
+    if (!cover) cover = scCover(v.user && v.user.avatar_url);
+    const tracks = (v.tracks || []).map(scTrack).filter(Boolean);
+    return json({ ok: true, playlist: { id: v.id, title: v.title || "Плейлист", cover, tracks } });
+  }
+
+  if (sub === "stream") {
+    const id = url.searchParams.get("id");
+    if (!id) return json({ ok: false, error: "нет id" }, 400);
+    const r = await fetch(`${SC_API}/tracks/${encodeURIComponent(id)}?client_id=${cid}`, { headers: gh });
+    const v = await r.json();
+    const tr = (v.media && v.media.transcodings) || [];
+    if (!tr.length) return json({ ok: false, error: "у трека нет аудио (Go+ или регион)" }, 404);
+    const pick =
+      tr.find((t) => t.format && t.format.protocol === "hls") ||
+      tr.find((t) => t.format && t.format.protocol === "progressive") ||
+      tr[0];
+    const proto = (pick.format && pick.format.protocol) || "";
+    const sep = pick.url.includes("?") ? "&" : "?";
+    const mr = await fetch(`${pick.url}${sep}client_id=${cid}`, { headers: gh });
+    if (!mr.ok) return json({ ok: false, error: "SoundCloud media " + mr.status }, 502);
+    const m = await mr.json();
+    if (!m.url) return json({ ok: false, error: "SoundCloud не отдал ссылку" }, 502);
+    return json({ ok: true, url: m.url, kind: proto === "progressive" ? "progressive" : "hls" });
+  }
+
+  return json({ ok: false, error: "not found" }, 404);
+}

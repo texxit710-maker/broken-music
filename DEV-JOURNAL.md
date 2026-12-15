@@ -1,5 +1,30 @@
 # DEV-JOURNAL — Broken Music
 
+## v0.7.1 (mobile PWA) — 2026-12-15
+Статус: мобильная версия (PWA) готова в репозитории; деплой на Netlify заблокирован кредитами аккаунта.
+
+### Что сделано
+- `site/public/m/` — мобильное веб-приложение (PWA): index.html, style.css, app.js,
+  hls.min.js (копия), manifest.webmanifest, sw.js (cache-first для оболочки), иконки
+  icon-192/512.png (сгенерированы Node-скриптом без зависимостей).
+  Экраны: Главная (hero + чарты SC), Поиск (треки+плейлисты с догрузкой), Любимое,
+  Плейлисты (+ создание/просмотр), шторка плеера (обложка, seek, shuffle/repeat, ♥, «В плейлист»),
+  мини-плеер над таббаром, лист аккаунта (вход по email/паролю с сайта; регистрация — на сайте),
+  Media Session API (управление с экрана блокировки), установка на домашний экран.
+- `api.mjs`: добавлен прокси открытого SoundCloud `/api/sc/charts|search|search_playlists|playlist|stream`
+  (client_id из m.soundcloud.com, кэш 6ч, fallback-константа; трансходинг hls/progressive).
+- На главной сайта — ссылка «Телефонная версия» (/m/).
+
+### Проверено
+- node --check app.js/api.mjs OK; локальный сервер + headless Chrome 390x844: скриншот
+  мобильной главной — вёрстка аккуратная, дефектов нет.
+
+### Блокер
+- Netlify: `POST /sites/.../deploys` → 403 «Account credit usage exceeded — new deploys are
+  blocked until credits are added». Free-план credit-free (300 кредитов), период до 23.12.2026.
+  Деплой /m/ и прокси /api/sc/* не выполнен; повторить `netlify deploy --prod --dir public`
+  в папке site/ после пополнения кредитов/нового периода.
+
 ## v0.7.0 — 2026-12-15
 Статус: свой аккаунт Broken Music (сайт на Netlify), подключения Яндекс/SoundCloud/VK убраны.
 

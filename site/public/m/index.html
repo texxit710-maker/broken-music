@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Broken Music</title>
+  <meta name="theme-color" content="#070810" />
+  <link rel="manifest" href="/m/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/m/icon-192.png" />
+  <link rel="apple-touch-icon" href="/m/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Broken Music" />
+  <link rel="stylesheet" href="/m/style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18V5l11-2v13" />
+          <circle cx="6" cy="18" r="3" fill="currentColor" stroke="none" />
+          <circle cx="17" cy="16" r="3" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <span class="name">Broken<span>Music</span></span>
+    </div>
+    <button class="chip" id="acc-btn" type="button">Войти</button>
+  </header>
+
+  <main id="view"></main>
+
+  <div class="mini hidden" id="mini">
+    <div class="mini-cover" id="mini-cover"></div>
+    <div class="mini-text" id="mini-open">
+      <div class="mini-title" id="mini-title">Ничего не играет</div>
+      <div class="mini-artist" id="mini-artist">Broken Music</div>
+    </div>
+    <button class="mini-btn" id="mini-play" type="button" aria-label="Играть">▶</button>
+    <button class="mini-btn" id="mini-next" type="button" aria-label="Следующий">⏭</button>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="home" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.8 12 3l9 7.8"/><path d="M5.5 9.5V21h13V9.5"/></svg>
+      <span>Главная</span>
+    </button>
+    <button class="tab" data-tab="search" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <span>Поиск</span>
+    </button>
+    <button class="tab" data-tab="likes" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S4.3 15.9 2.8 11.6C1.7 8.4 3.6 5.2 6.8 5.2c1.9 0 3.6 1 4.4 2.4l.8 1.3.8-1.3c.8-1.4 2.5-2.4 4.4-2.4 3.2 0 5.1 3.2 4 6.4C19.7 15.9 12 20.5 12 20.5z"/></svg>
+      <span>Любимое</span>
+    </button>
+    <button class="tab" data-tab="playlists" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/><path d="M17 15v6M14 18h6"/></svg>
+      <span>Плейлисты</span>
+    </button>
+  </nav>
+
+  <!-- Полноэкранный плеер -->
+  <section class="sheet" id="player">
+    <div class="sheet-head">
+      <button class="ico" id="pl-close" type="button">⌄</button>
+      <div class="sheet-cap">Сейчас играет</div>
+      <button class="ico" id="pl-queue-btn" type="button" title="Очередь">☰</button>
+    </div>
+    <div class="cover-wrap"><div class="cover-big" id="pl-cover"></div></div>
+    <div class="pl-meta">
+      <div class="pl-title" id="pl-title">—</div>
+      <div class="pl-artist" id="pl-artist">—</div>
+    </div>
+    <div class="seek-wrap">
+      <div class="seek-row"><span id="pl-cur">0:00</span><span id="pl-dur">0:00</span></div>
+      <input id="pl-seek" class="range" type="range" min="0" max="1000" value="0" />
+    </div>
+    <div class="pl-controls">
+      <button class="ctl sm" id="pl-shuffle" type="button" title="Перемешивание">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.2c4.8 0 6.8 10 11.6 10H21"/><path d="M3 17h3.2c1.3 0 2.4-.7 3.4-1.7"/><path d="M14.4 8.7C15.4 7.7 16.5 7 17.8 7H21"/><path d="M18.4 4.4 21 7l-2.6 2.6"/><path d="M18.4 14.4 21 17l-2.6 2.6"/></svg>
+      </button>
+      <button class="ctl" id="pl-prev" type="button" title="Предыдущий">⏮</button>
+      <button class="ctl play" id="pl-play" type="button" title="Играть">▶</button>
+      <button class="ctl" id="pl-next" type="button" title="Следующий">⏭</button>
+      <button class="ctl sm" id="pl-repeat" type="button" title="Повтор">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2.5 20.5 6 17 9.5"/><path d="M3.5 11V9a3 3 0 0 1 3-3h14"/><path d="M7 21.5 3.5 18 7 14.5"/><path d="M20.5 13v2a3 3 0 0 1-3 3h-14"/></svg>
+        <span class="rep-one hidden" id="pl-rep-one">1</span>
+      </button>
+    </div>
+    <div class="pl-bottom">
+      <button class="btn-row" id="pl-like" type="button">♥ <span>В избранное</span></button>
+      <button class="btn-row" id="pl-add" type="button">≡+ <span>В плейлист</span></button>
+    </div>
+  </section>
+
+  <!-- Лист: аккаунт -->
+  <section class="sheet" id="acc-sheet">
+    <div class="sheet-head">
+      <button class="ico" id="acc-close" type="button">⌄</button>
+      <div class="sheet-cap">Аккаунт Broken Music</div>
+      <span style="width:34px"></span>
+    </div>
+    <div class="sheet-body" id="acc-body"></div>
+  </section>
+
+  <!-- Лист: добавить в плейлист -->
+  <section class="sheet" id="plsheet">
+    <div class="sheet-head">
+      <button class="ico" id="plsheet-close" type="button">⌄</button>
+      <div class="sheet-cap">В плейлист</div>
+      <span style="width:34px"></span>
+    </div>
+    <div class="sheet-body">
+      <div id="plsheet-list" class="pick-list"></div>
+      <div class="new-pl">
+        <input id="new-pl-name" type="text" placeholder="Новый плейлист…" maxlength="80" />
+        <button class="btn primary sm" id="new-pl-btn" type="button">Создать</button>
+      </div>
+    </div>
+  </section>
+
+  <audio id="audio" preload="none"></audio>
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/m/hls.min.js"></script>
+  <script src="/m/app.js"></script>
+</body>
+</html>
